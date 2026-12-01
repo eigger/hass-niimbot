@@ -1,6 +1,7 @@
 """The Niimbot BLE integration."""
 
 import asyncio
+import importlib
 import logging
 from datetime import datetime, timedelta, timezone
 
@@ -51,7 +52,25 @@ CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Set up domain services once for this Home Assistant instance."""
     async_setup_services(hass)
+    await _async_setup_llm_api(hass)
     return True
+
+
+async def _async_setup_llm_api(hass: HomeAssistant) -> None:
+    """Offer the AI agent tools when this Home Assistant can.
+
+    `homeassistant.helpers.llm` imports the conversation integration, whose
+    requirements (hassil) older releases do not always have installed. Printing
+    must not depend on that, so the import is attempted here and skipped on failure.
+    """
+    try:
+        llm_api = await hass.async_add_import_executor_job(
+            importlib.import_module, f"{__name__}.llm_api"
+        )
+    except ImportError as err:
+        _LOGGER.info("AI agent tools are unavailable on this Home Assistant: %s", err)
+        return
+    llm_api.async_setup_llm_api(hass)
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: NiimbotConfigEntry) -> bool:

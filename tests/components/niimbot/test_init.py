@@ -291,6 +291,28 @@ async def test_options_flow_saves_settings_and_reloads(hass, enable_bluetooth):
     )
     await hass.async_block_till_done()
     assert result["type"] == "create_entry"
-    assert dict(entry.options) == options
+    # AI printing is saved too, off unless the user turns it on.
+    assert dict(entry.options) == {**options, "allow_ai_printing": False}
     assert entry.state is ConfigEntryState.LOADED
     assert entry.runtime_data.device is not old_device
+
+
+async def test_printing_works_when_the_llm_helper_cannot_be_imported(
+    hass: HomeAssistant, enable_bluetooth: None
+) -> None:
+    """Older releases need the conversation integration's hassil for the llm helper:
+    without it the AI tools are skipped and everything else still loads."""
+    import importlib
+    from unittest.mock import patch
+
+    real_import = importlib.import_module
+
+    def import_module(name, *args, **kwargs):
+        if name == "custom_components.niimbot.llm_api":
+            raise ImportError("No module named 'hassil'")
+        return real_import(name, *args, **kwargs)
+
+    with patch("importlib.import_module", import_module):
+        entry = await setup_entry(hass)
+    assert entry.state is ConfigEntryState.LOADED
+    assert hass.services.has_service(DOMAIN, SERVICE_PRINT)
