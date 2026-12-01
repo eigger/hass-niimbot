@@ -62,6 +62,23 @@ data:
 
 [페이로드 안내](docs/payload.ko.md), [예제 모음 (영어)](examples/README.md), [액션 매개변수 (영어)](docs/actions.md), [imagespec 요소 참조 (영어)](https://github.com/eigger/imagespec/blob/main/docs/elements.md)에서 인쇄·자동화 예제를 확인할 수 있습니다.
 
+<a name="ai-에이전트-mcp"></a>
+
+## AI 에이전트 / MCP
+
+이 통합구성요소는 **Niimbot** LLM API를 등록합니다. AI 에이전트가 라벨 프린터를 확인하고 라벨을 디자인해 미리 볼 수 있습니다. 다음 중 한 곳에서 켭니다.
+
+- **Assist:** 설정 > 음성 어시스턴트 > 어시스턴트 > *Home Assistant 제어*에서 **Niimbot**을 추가합니다.
+- **MCP 서버:** [Model Context Protocol Server](https://www.home-assistant.io/integrations/mcp_server/) 통합구성요소를 추가하고 노출할 API로 **Niimbot**을 선택합니다(API 전용 엔드포인트는 `/api/mcp/niimbot`).
+
+도구: `list_printers`(프린터, 라벨 크기, 소모품, 배터리, 마지막 오류), `get_payload_guide`(흑백 1비트 라벨용 요소 참조), `print_label`.
+
+- **관리자 전용.** 모든 도구가 호출자가 활성 관리자인지 확인합니다.
+- **미리보기 우선.** `print_label`은 기본적으로(`preview=true`) 렌더링만 하고 그림을 돌려줍니다. 에이전트가 `preview=false`로 다시 호출하기 전에는 아무것도 인쇄되지 않습니다.
+- **인쇄는 프린터별 옵트인.** 인쇄는 라벨을 소모하고 되돌릴 수 없으므로 *AI 인쇄 허용*(설정 > 기기 및 서비스 > Niimbot > 구성)이 기본적으로 **꺼져** 있습니다. 꺼져 있어도 에이전트는 프린터 조회와 미리보기는 할 수 있습니다.
+- **제한.** 호출당 최대 3장, 프린터당 30초에 한 번 인쇄(미리보기는 5초에 한 번)입니다. 프린트헤드보다 넓은 라벨은 프린터에 연결하기 전에 거부됩니다.
+- **신뢰할 수 없는 페이로드.** 에이전트가 작성한 내용은 자원이 제한된 자식 프로세스에서 축소된 요소 집합(`plot` 제외 전부), 로컬 파일 없이, 공개 `https` 이미지만 사용해 렌더링됩니다.
+
 <a name="주요-제한사항"></a>
 
 ## 중요 제한사항

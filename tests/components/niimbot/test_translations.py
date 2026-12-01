@@ -54,8 +54,9 @@ def test_config_flow_options_and_descriptions_are_complete():
         # Check options.step.init
         opt_data = data["options"]["step"]["init"]["data"]
         opt_desc = data["options"]["step"]["init"]["data_description"]
-        assert EXPECTED_OPTION_KEYS == set(opt_data.keys())
-        assert EXPECTED_OPTION_KEYS == set(opt_desc.keys())
+        # The options flow adds the AI printing opt-in to the shared keys.
+        assert EXPECTED_OPTION_KEYS | {"allow_ai_printing"} == set(opt_data.keys())
+        assert EXPECTED_OPTION_KEYS | {"allow_ai_printing"} == set(opt_desc.keys())
 
 
 def test_korean_translation_has_no_typos():

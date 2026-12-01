@@ -172,15 +172,14 @@ def _encode_png(image) -> bytes:
     return buffer.getvalue()
 
 
-async def _print_one(
-    hass: HomeAssistant, service: ServiceCall, entry: NiimbotConfigEntry
-) -> ServiceResponse:
-    """Render and print one entry. Raises HomeAssistantError on failure."""
-    data = entry.runtime_data
-    device = data.device
+def label_render_defaults(device, rotate=None) -> dict:
+    """Width/height a render falls back to when the caller gives none.
+
+    Uses the catalogue label of the loaded roll (clamped to the printhead),
+    else narrows the default canvas to a printhead narrower than it.
+    """
     cloud = device._cloud_label_attrs or {}
-    model_meta = device.get_model_meta()
-    max_width = _max_print_width(model_meta)
+    max_width = _max_print_width(device.get_model_meta())
     render_defaults: dict = {}
     if cloud.get("print_width_px") is not None:
         # A catalogue label can be wider than the printhead (50 mm = 400 px vs
@@ -192,41 +191,45 @@ async def _print_one(
     elif (
         max_width
         and max_width < DEFAULT_RENDER_WIDTH
-        and _rotate_degrees(service.data.get("rotate")) not in (90, 270)
+        and _rotate_degrees(rotate) not in (90, 270)
     ):
         render_defaults["width"] = max_width
     if cloud.get("print_height_px") is not None:
         render_defaults["height"] = int(cloud["print_height_px"])
+    return render_defaults
 
-    try:
-        image = await hass.async_add_executor_job(
-            render_image, entry.entry_id, service, hass, render_defaults
+
+def check_print_width(image_width: int, max_width: int | None) -> None:
+    """Refuse an image wider than the printhead (before any BLE work)."""
+    if max_width and image_width > max_width:
+        raise ServiceValidationError(
+            f"Image width {image_width}px exceeds the {max_width}px printhead of "
+            "this printer; reduce the width or rotate the image"
         )
-    except Exception as err:
-        raise ServiceValidationError("Failed to create image: %s" % err) from err
 
+
+async def publish_image(hass: HomeAssistant, data, image) -> str:
+    """Show the image on the printer's image entity; return it as a data URL."""
     raw = await hass.async_add_executor_job(_encode_png, image)
     data.image_coordinator.async_set_updated_data(
         (Image(content_type="image/png", content=raw), data.coordinator.data)
     )
     encoded = base64.b64encode(raw).decode("ascii")
-    image_data = f"data:image/png;base64,{encoded}"
+    return f"data:image/png;base64,{encoded}"
 
-    if service.data.get("preview"):
-        return {"image": image_data}
 
-    if max_width and image.width > max_width:
-        raise ServiceValidationError(
-            f"Image width {image.width}px exceeds the {max_width}px printhead of "
-            "this printer; reduce the width or rotate the image"
-        )
+def resolve_label_type(device, requested=None) -> int | None:
+    """The label type to print with, validated locally before any BLE work.
 
-    # Validate label_type locally before opening a BLE connection.
-    # Model metadata is populated by the coordinator and is available without
-    # BLE. If the model is not yet known the check is skipped; the fallback
-    # inside NiimbotDevice.print_image covers that.
-    if "label_type" in service.data:
-        requested_label_type = int(service.data["label_type"])
+    ``requested`` wins, else the catalogue paper type of the loaded roll.
+    Model metadata is populated by the coordinator and is available without
+    BLE. If the model is not yet known the check is skipped; the fallback
+    inside NiimbotDevice.print_image covers that.
+    """
+    cloud = device._cloud_label_attrs or {}
+    model_meta = device.get_model_meta()
+    if requested is not None:
+        requested_label_type = int(requested)
     elif cloud.get("paper_type") is not None:
         requested_label_type = int(cloud["paper_type"])
     else:
@@ -238,18 +241,32 @@ async def _print_one(
                 f"Label type {requested_label_type} is not supported for this printer "
                 f"(supported label types: {supported_types})"
             )
+    return requested_label_type
 
-    # The selector allows 1-20 because a few models go that high, but most
-    # stop at 5. Reject here instead of after connect, and let an omitted
-    # value fall back to the model's own default.
+
+def resolve_print_density(device, requested=None) -> int:
+    """Validate the density locally (the selector allows 1-20, most models stop
+    at 5); an omitted value falls back to the model's own default."""
     try:
-        density = resolve_density(
-            model_meta,
-            int(service.data["density"]) if "density" in service.data else None,
+        return resolve_density(
+            device.get_model_meta(), int(requested) if requested is not None else None
         )
     except ValueError as err:
         raise ServiceValidationError(str(err)) from err
 
+
+async def send_print(
+    hass: HomeAssistant,
+    entry: NiimbotConfigEntry,
+    image,
+    *,
+    density: int,
+    label_type: int | None,
+    copies: int,
+) -> dict:
+    """Print the image over BLE. Raises HomeAssistantError on failure."""
+    data = entry.runtime_data
+    device = data.device
     ble_device = require_ble_device(hass, data.address)
 
     try:
@@ -260,15 +277,50 @@ async def _print_one(
             ble_device,
             image,
             density=density,
-            label_type=requested_label_type,
-            copies=int(service.data["copies"]) if "copies" in service.data else 1,
+            label_type=label_type,
+            copies=copies,
         )
         # Push post-print RFID / heartbeat updates into entities immediately.
         data.coordinator.async_set_updated_data(device.ble_data)
-        result["image"] = image_data
         return result
     except (PrinterError, RuntimeError, ValueError, ConnectionError) as err:
         raise HomeAssistantError("Failed to print: %s" % err) from err
+
+
+async def _print_one(
+    hass: HomeAssistant, service: ServiceCall, entry: NiimbotConfigEntry
+) -> ServiceResponse:
+    """Render and print one entry. Raises HomeAssistantError on failure."""
+    data = entry.runtime_data
+    device = data.device
+    max_width = _max_print_width(device.get_model_meta())
+    render_defaults = label_render_defaults(device, service.data.get("rotate"))
+
+    try:
+        image = await hass.async_add_executor_job(
+            render_image, entry.entry_id, service, hass, render_defaults
+        )
+    except Exception as err:
+        raise ServiceValidationError("Failed to create image: %s" % err) from err
+
+    image_data = await publish_image(hass, data, image)
+
+    if service.data.get("preview"):
+        return {"image": image_data}
+
+    check_print_width(image.width, max_width)
+    label_type = resolve_label_type(device, service.data.get("label_type"))
+    density = resolve_print_density(device, service.data.get("density"))
+    result = await send_print(
+        hass,
+        entry,
+        image,
+        density=density,
+        label_type=label_type,
+        copies=int(service.data["copies"]) if "copies" in service.data else 1,
+    )
+    result["image"] = image_data
+    return result
 
 
 async def _async_refresh_info(

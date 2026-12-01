@@ -62,6 +62,23 @@ data:
 
 See [payload guide](docs/payload.md) and [examples](examples/README.md) for more print and automation recipes. See [Actions](docs/actions.md) for parameters and [imagespec's element reference](https://github.com/eigger/imagespec/blob/main/docs/elements.md) for payload syntax.
 
+<a name="ai-agents-mcp"></a>
+
+## AI agents / MCP
+
+The integration registers a **Niimbot** LLM API, so an AI agent can see your label printers, design a label and preview it. Enable it in either place:
+
+- **Assist:** Settings > Voice assistants > your assistant > *Control Home Assistant* > add **Niimbot**.
+- **MCP Server:** add the [Model Context Protocol Server](https://www.home-assistant.io/integrations/mcp_server/) integration and select **Niimbot** as an exposed API (the API-specific endpoint is `/api/mcp/niimbot`).
+
+Tools: `list_printers` (printers, label size, supplies, battery, last error), `get_payload_guide` (the element reference for 1-bit black and white labels) and `print_label`.
+
+- **Administrators only.** Every tool checks that the caller is an active administrator.
+- **Preview first.** `print_label` renders only and returns the picture by default (`preview=true`). Nothing is printed until the agent repeats the call with `preview=false`.
+- **Printing is opt-in per printer.** Printing consumes labels and cannot be undone, so *Allow AI printing* (Settings > Devices & services > Niimbot > Configure) is **off** by default. While it is off an agent can still list printers and preview.
+- **Limits.** At most 3 copies per call, one print per printer every 30 s (one preview every 5 s). A label wider than the printhead is refused before the printer is contacted.
+- **Untrusted payloads.** What an agent writes is rendered in a resource-limited child process with a reduced element set (everything except `plot`), no local files and only public `https` images.
+
 <a name="important-limits"></a>
 
 ## Important limitations

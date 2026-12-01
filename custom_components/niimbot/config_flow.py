@@ -23,8 +23,10 @@ from homeassistant.helpers.selector import (
 )
 
 from .const import (
+    CONF_ALLOW_AI_PRINTING,
     CONF_KEEP_CONNECTION,
     CONF_USE_CLOUD_LABEL_INFO,
+    DEFAULT_ALLOW_AI_PRINTING,
     DEFAULT_SCAN_INTERVAL,
     DEFAULT_KEEP_CONNECTION,
     DEFAULT_USE_CLOUD_LABEL_INFO,
@@ -48,6 +50,12 @@ OPTIONS_SCHEMA = {
     ),
     vol.Required(CONF_KEEP_CONNECTION, default=DEFAULT_KEEP_CONNECTION): bool,
     vol.Required(CONF_USE_CLOUD_LABEL_INFO, default=DEFAULT_USE_CLOUD_LABEL_INFO): bool,
+}
+
+
+# Only in the options flow: a new printer never lets an AI agent print.
+AI_OPTIONS_SCHEMA = {
+    vol.Required(CONF_ALLOW_AI_PRINTING, default=DEFAULT_ALLOW_AI_PRINTING): bool,
 }
 
 
@@ -207,6 +215,6 @@ class OptionsFlowHandler(OptionsFlow):
         return self.async_show_form(
             step_id="init",
             data_schema=self.add_suggested_values_to_schema(
-                vol.Schema(OPTIONS_SCHEMA), suggested_values
+                vol.Schema(OPTIONS_SCHEMA | AI_OPTIONS_SCHEMA), suggested_values
             ),
         )

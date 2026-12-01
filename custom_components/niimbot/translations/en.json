@@ -45,13 +45,15 @@
                 "data": {
                     "scan_interval": "Scan Interval",
                     "keep_connection": "Keep BLE Connection",
-                    "use_cloud_label_info": "Fetch Label Info Online"
+                    "use_cloud_label_info": "Fetch Label Info Online",
+                    "allow_ai_printing": "Allow AI printing"
                 },
                 "description": "Change options for your device",
                 "data_description": {
                     "scan_interval": "Interval in seconds to poll printer status (battery, printhead temperature, RFID/label info, etc.). Lower values update status faster but consume more battery.",
                     "keep_connection": "Keep the Bluetooth connection alive continuously instead of disconnecting after each operation. Eliminates reconnection delay when printing, but drains more battery and prevents other devices from connecting to the printer.",
-                    "use_cloud_label_info": "Look up the loaded label's name and size from a NIIMBOT server using its product code (barcode). Off by default. Only the product code is sent — no serial number, tag ID, or other device information."
+                    "use_cloud_label_info": "Look up the loaded label's name and size from a NIIMBOT server using its product code (barcode). Off by default. Only the product code is sent — no serial number, tag ID, or other device information.",
+                    "allow_ai_printing": "Let AI agents (Assist, the MCP Server) print real labels on this printer. Off by default: agents can still list printers and render previews, but printing consumes labels and cannot be undone."
                 }
             }
         }
