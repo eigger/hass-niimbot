@@ -930,8 +930,18 @@ class NiimbotDevice:
         density: int,
         label_type: int | None = None,
         copies: int = 1,
+        before_connect: Callable[[], None] | None = None,
     ) -> dict:
+        """Print one image.
+
+        ``before_connect`` runs as soon as this job holds the device lock, before any
+        state change or connection: the lock may have been held for seconds (a poll,
+        another print), so a check made earlier may be stale. What it raises is passed
+        through unchanged and leaves the device untouched.
+        """
         async with self.lock:
+            if before_connect is not None:
+                before_connect()
             self._is_printing = True
             self._print_start_time = time.time()
             self._print_end_time = None

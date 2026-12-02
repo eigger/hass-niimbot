@@ -956,19 +956,21 @@ class PrintLabelTool(llm.Tool):
         """
         device = data.device
         address = data.address
+
+        def still_allowed() -> None:
+            # The owner may have turned the opt-in off (or removed or reloaded the
+            # printer) while the label rendered or while this job waited for the
+            # printer's lock (a status poll can hold it for seconds): send_print
+            # checks again once it holds that lock, before the printer is contacted.
+            try:
+                _require_ai_printing(hass, entry)
+            except HomeAssistantError as err:
+                raise _PrintRefused(str(err)) from err
+            if getattr(entry, "runtime_data", None) is not data:
+                raise _PrintRefused(f"{entry.title} was reloaded; nothing was printed.")
+
         try:
-            # The owner may have turned the opt-in off (or removed the printer) while
-            # the label rendered: check again right before the printer is contacted.
-            _require_ai_printing(hass, entry)
-            if entry.runtime_data is not data:
-                raise HomeAssistantError(
-                    f"{entry.title} was reloaded; nothing was printed."
-                )
-        except HomeAssistantError as err:
-            _refund(hass, entry, *stamps)
-            _LOGGER.warning("LLM print on %s was refused: %s", address, err)
-            return {"status": "failed", "error": str(err), **base}
-        try:
+            still_allowed()
             result = await send_print(
                 hass,
                 entry,
@@ -976,7 +978,12 @@ class PrintLabelTool(llm.Tool):
                 density=density,
                 label_type=label_type,
                 copies=copies,
+                before_send=still_allowed,
             )
+        except _PrintRefused as err:
+            _refund(hass, entry, *stamps)
+            _LOGGER.warning("LLM print on %s was refused: %s", address, err)
+            return {"status": "failed", "error": str(err), **base}
         except HomeAssistantError as err:
             error = str(err)
         except Exception as err:
@@ -995,6 +1002,10 @@ class PrintLabelTool(llm.Tool):
             _refund(hass, entry, *stamps)
         _LOGGER.warning("LLM print on %s failed: %s", address, error)
         return {"status": "failed", "error": error, **base}
+
+
+class _PrintRefused(HomeAssistantError):
+    """A queued LLM print that may no longer run; nothing was sent to the printer."""
 
 
 def _require_ai_printing(hass: HomeAssistant, entry: NiimbotConfigEntry) -> None:

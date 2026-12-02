@@ -263,22 +263,37 @@ async def send_print(
     density: int,
     label_type: int | None,
     copies: int,
+    before_send: Callable[[], None] | None = None,
 ) -> dict:
-    """Print the image over BLE. Raises HomeAssistantError on failure."""
+    """Print the image over BLE. Raises HomeAssistantError on failure.
+
+    ``before_send`` lets a caller refuse a job that waited in line: it runs first
+    and again once the device lock is held, right before the printer is contacted.
+    What it raises is passed through unchanged (it is not turned into "Failed to
+    print"). The `niimbot.print` action passes none.
+    """
+    kwargs: dict[str, object] = {}
+    if before_send is not None:
+        # First of all: an unloaded entry has no runtime data to look at.
+        before_send()
+        kwargs["before_connect"] = before_send
     data = entry.runtime_data
     device = data.device
     ble_device = require_ble_device(hass, data.address)
 
     try:
-        # Clear leftover 100% in the UI before the BLE job starts.
-        device.begin_print_progress()
-        data.coordinator.async_set_updated_data(device.ble_data)
+        if before_send is None:
+            # Clear leftover 100% in the UI before the BLE job starts. (A job that
+            # may still be refused leaves this to print_image, under the lock.)
+            device.begin_print_progress()
+            data.coordinator.async_set_updated_data(device.ble_data)
         result = await device.print_image(
             ble_device,
             image,
             density=density,
             label_type=label_type,
             copies=copies,
+            **kwargs,
         )
         # Push post-print RFID / heartbeat updates into entities immediately.
         data.coordinator.async_set_updated_data(device.ble_data)
