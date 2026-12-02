@@ -209,8 +209,14 @@ class OptionsFlowHandler(OptionsFlow):
         if user_input is not None:
             return self.async_create_entry(title="", data=user_input)
 
-        # options가 비어있으면 data에서 가져옴
-        suggested_values = {**self.config_entry.data, **self.config_entry.options}
+        # options가 비어있으면 data에서 가져옴. The AI opt-in is read from the
+        # options only: a stray key in entry.data must not pre-tick it.
+        data = {
+            key: value
+            for key, value in self.config_entry.data.items()
+            if key != CONF_ALLOW_AI_PRINTING
+        }
+        suggested_values = {**data, **self.config_entry.options}
 
         return self.async_show_form(
             step_id="init",

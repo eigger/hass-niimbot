@@ -25,6 +25,7 @@ from custom_components.niimbot.config_flow import OptionsFlowHandler  # noqa: E4
 from custom_components.niimbot.const import CONF_ALLOW_AI_PRINTING, DOMAIN  # noqa: E402
 from custom_components.niimbot.llm_api import _GUIDE_ELEMENTS, _PRINTS  # noqa: E402
 from custom_components.niimbot.niimprint.parser import NiimbotDevice  # noqa: E402
+from custom_components.niimbot.services import send_print  # noqa: E402
 from custom_components.niimbot.untrusted_render import POLICY  # noqa: E402
 from tests.components.niimbot.conftest import (  # noqa: E402
     ADDRESS,
@@ -664,6 +665,145 @@ async def test_an_unloaded_printer_is_not_printed_on(
     assert not hass.data[_PRINTS]
 
 
+async def _queued_print(hass, user, lock: asyncio.Lock) -> asyncio.Task:
+    """Start a real print and return once it waits for `lock` (held by the test)."""
+    task = asyncio.ensure_future(
+        call(hass, user, "print_label", printer=ADDRESS, **REAL)
+    )
+    for _ in range(500):
+        await asyncio.sleep(0.01)
+        if lock._waiters:  # rendered, rate limit taken, now queued
+            break
+    assert lock._waiters, "the print never queued for the lock"
+    assert not task.done()
+    return task
+
+
+@pytest.fixture
+def connections():
+    """The real print_image runs; any attempt to open a BLE connection is recorded."""
+    attempts: list[str] = []
+
+    def no_connect(self, ble_device, what, *args, **kwargs):
+        attempts.append(what)
+        raise ConnectionError("the printer must not be contacted")
+
+    with patch.object(NiimbotDevice, "_operation", no_connect):
+        yield attempts
+
+
+async def test_the_opt_in_is_checked_again_under_the_printers_own_lock(
+    hass: HomeAssistant, hass_admin_user, connections
+) -> None:
+    """Revoked while the job waited for the printer's lock (a status poll holds it):
+    nothing is sent, the limit is refunded and the device is not left printing."""
+    entry = await allowed_entry(hass)
+    device = entry.runtime_data.device
+    await device.lock.acquire()  # a poll of this printer is running
+    try:
+        task = await _queued_print(hass, hass_admin_user, device.lock)
+        hass.config_entries.async_update_entry(
+            entry, options={**entry.options, CONF_ALLOW_AI_PRINTING: False}
+        )
+    finally:
+        device.lock.release()
+    result = await task
+    assert result["status"] == "failed"
+    assert "Allow AI printing" in result["error"]
+    assert connections == []  # never connected
+    assert not hass.data[_PRINTS]  # refunded
+    assert device.is_printing is False
+    assert device.print_progress == 0.0
+    assert device._print_start_time is None
+    await hass.async_block_till_done()
+
+
+async def test_a_printer_reloaded_while_queued_is_not_printed_on(
+    hass: HomeAssistant, hass_admin_user, connections
+) -> None:
+    """Saving the options reloads the printer: a job queued on the old device must
+    not print through it."""
+    entry = await allowed_entry(hass)
+    device = entry.runtime_data.device
+    await device.lock.acquire()
+    try:
+        task = await _queued_print(hass, hass_admin_user, device.lock)
+        await hass.config_entries.async_reload(entry.entry_id)
+    finally:
+        device.lock.release()
+    result = await task
+    assert result["status"] == "failed"
+    assert result["error"]
+    assert connections == []
+    assert not hass.data[_PRINTS]
+    assert device.is_printing is False
+    await hass.async_block_till_done()
+
+
+async def test_a_printer_replaced_while_queued_says_it_was_reloaded(
+    hass: HomeAssistant, hass_admin_user, printed
+) -> None:
+    """Still loaded and still opted in, but on a new runtime: the old job is refused."""
+    entry = await allowed_entry(hass)
+    real_render = llm_api.render_untrusted
+
+    async def render_then_swap(*args, **kwargs):
+        image = await real_render(*args, **kwargs)
+        entry.runtime_data = dataclasses.replace(entry.runtime_data)
+        return image
+
+    with patch.object(llm_api, "render_untrusted", render_then_swap):
+        result = await call(
+            hass, hass_admin_user, "print_label", printer=ADDRESS, **REAL
+        )
+    assert result["status"] == "failed"
+    assert "reloaded" in result["error"]
+    assert printed == []
+    assert not hass.data[_PRINTS]
+
+
+async def test_print_image_runs_the_hook_under_the_lock_before_any_state_change(
+    hass: HomeAssistant,
+) -> None:
+    entry = await allowed_entry(hass)
+    device = entry.runtime_data.device
+    seen: dict[str, Any] = {}
+
+    def hook() -> None:
+        seen["locked"] = device.lock.locked()
+        seen["printing"] = device.is_printing
+        raise HomeAssistantError("refused")
+
+    with pytest.raises(HomeAssistantError, match="refused"):
+        await device.print_image(
+            make_ble_device(), Image.new("1", (8, 8)), 3, before_connect=hook
+        )
+    assert seen == {"locked": True, "printing": False}
+    assert device.is_printing is False
+    assert device._print_start_time is None
+    assert not device.lock.locked()
+
+
+async def test_the_print_action_passes_no_hook(hass: HomeAssistant) -> None:
+    """niimbot.print behaves as before: no before_connect, progress reset first."""
+    entry = await setup_entry(hass)
+    seen: list[dict[str, Any]] = []
+
+    async def fake_print(self, ble_device, image, **kwargs):
+        seen.append(kwargs)
+        return {"status": "ok", "duration": 1, "copies": kwargs["copies"]}
+
+    with (
+        patch.object(NiimbotDevice, "print_image", fake_print),
+        patch.object(NiimbotDevice, "begin_print_progress") as begin,
+    ):
+        await send_print(
+            hass, entry, Image.new("1", (8, 8)), density=3, label_type=None, copies=1
+        )
+    assert seen == [{"density": 3, "label_type": None, "copies": 1}]
+    begin.assert_called_once()
+
+
 async def test_real_print_with_the_opt_in(
     hass: HomeAssistant, hass_admin_user, printed
 ) -> None:
@@ -682,6 +822,9 @@ async def test_real_print_with_the_opt_in(
     assert result["canvas"] == {"width": 200, "height": 80}
     assert result["duration_s"] == 1.5
     assert "image" not in result
+    assert len(printed) == 1
+    hook = printed[0].pop("before_connect")  # the re-check under the printer's lock
+    assert callable(hook)
     assert printed == [
         {"size": (200, 80), "density": 4, "label_type": None, "copies": 2}
     ]
@@ -885,3 +1028,14 @@ async def test_the_option_is_not_part_of_the_setup_flow() -> None:
 
     assert CONF_ALLOW_AI_PRINTING not in {str(k) for k in OPTIONS_SCHEMA}
     assert OptionsFlowHandler is not None
+
+
+async def test_the_options_form_does_not_pre_tick_the_opt_in_from_entry_data(
+    hass: HomeAssistant,
+) -> None:
+    entry = await setup_entry(hass, data={CONF_ALLOW_AI_PRINTING: True})
+    flow = await hass.config_entries.options.async_init(entry.entry_id)
+    key = next(k for k in flow["data_schema"].schema if k == CONF_ALLOW_AI_PRINTING)
+    assert (key.description or {}).get("suggested_value") is not True
+    assert key.default() is False
+    assert llm_api.ai_printing_allowed(entry) is False
