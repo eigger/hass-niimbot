@@ -1,4 +1,5 @@
 import abc
+import asyncio
 import enum
 import logging
 import struct
@@ -46,10 +47,11 @@ PRINTER_STATUS_DATA_RESP = 0xB5
 # chunks, paced between writes (see BLE_COALESCE_MAX for links that allow more).
 BLE_WRITE_CHUNK_SIZE = 20
 BLE_WRITE_CHUNK_DELAY = 0.004
-# Row packets are coalesced into writes of up to the size the link reports for the
-# printer characteristic (the MTU less the 3-byte ATT header), capped here. 237 is
-# what ESPHome proxies reported with a B1 and a D110, the sizes the 12 ms pause below
-# was measured at; larger writes are unmeasured, so they are not used.
+# Row packets are coalesced into writes of up to the size the link reports (the MTU
+# less the 3-byte ATT header), capped here. Local BlueZ adapters use this path too
+# once the MTU is acquired after connecting (#190). 237 is what ESPHome proxies
+# reported with a B1 and a D110, where the 12 ms pause below was measured; it is not
+# yet measured on BlueZ, and larger writes are unmeasured, so they are not used.
 BLE_COALESCE_MAX = 237
 # Pause after each coalesced write; 4 ms lost rows through ESPHome proxies (#156).
 BLE_COALESCED_WRITE_DELAY = 0.012
@@ -288,6 +290,46 @@ class BaseTransport(metaclass=abc.ABCMeta):
         return {}
 
 
+_MTU_TASKS: set[asyncio.Task] = set()
+
+
+def _consume_mtu_task(task: asyncio.Task) -> None:
+    _MTU_TASKS.discard(task)
+    if not task.cancelled():
+        task.exception()  # retrieved so asyncio never reports it as unretrieved
+
+
+async def acquire_mtu(client: BleakClient, timeout: float = 10.0) -> None:
+    """Make bleak's BlueZ backend learn the negotiated MTU; best effort.
+
+    BlueZ only reveals the MTU through AcquireWrite, which bleak runs in
+    ``_acquire_mtu``; until then ``mtu_size`` answers 23. Backends without it
+    (ESPHome proxies) already report a real MTU, so this is a no-op there.
+
+    A timeout stops the wait but not the call: cancelling it after BlueZ granted
+    AcquireWrite would leave the returned fd unclosed, and BlueZ then refuses
+    later writes on the characteristic. The same goes for a cancelled caller.
+    ``asyncio.wait`` is used rather than
+    ``shield``, which logs a late failure as an unhandled error.
+    """
+    backend = getattr(client, "_backend", None)
+    acquire = getattr(backend, "_acquire_mtu", None)
+    if acquire is None:
+        return
+    task = asyncio.ensure_future(acquire())
+    _MTU_TASKS.add(task)
+    task.add_done_callback(_consume_mtu_task)
+    try:
+        done, _ = await asyncio.wait({task}, timeout=timeout)
+    except asyncio.CancelledError:
+        # Leave the call running: cancelling it could leak the AcquireWrite fd.
+        raise
+    if not done:
+        _LOGGER.debug("MTU acquire still pending after %ss; not waiting", timeout)
+    elif not task.cancelled() and (err := task.exception()) is not None:
+        _LOGGER.debug("Could not acquire the MTU (%s): %r", type(err).__name__, err)
+
+
 class BLETransport(BaseTransport):
     """The printer link, on blesession's notification queue and guarded write.
 
@@ -344,38 +386,48 @@ class BLETransport(BaseTransport):
             return None  # services not discovered yet, or not exposed
         return size if isinstance(size, int) else None
 
-    def _write_payload_limit(self) -> int | None:
-        """Largest no-response write the link takes, as the device reports it.
+    def _known_mtu(self) -> int | None:
+        """The link's MTU, or None while it is bleak's default rather than a fact.
 
-        Prefers the characteristic's size and falls back to the client's MTU less
-        the 3-byte ATT header.
+        bleak's BlueZ backend warns and answers 23 when no MTU was negotiated. The
+        warning is swallowed here so it is not logged on every print.
         """
-        size = self._reported_write_size()
-        if size is not None:
-            return size
-        mtu = getattr(self._client, "mtu_size", None)
-        return mtu - 3 if isinstance(mtu, int) else None
-
-    def link_facts(self) -> dict[str, float]:
-        """MTU, the reported write size, and the size and gap rows are sent at."""
-        facts: dict[str, float] = {}
-        # bleak's BlueZ backend warns and answers 23 when no MTU was negotiated.
-        # That default is not a fact about the link, so neither the MTU nor a
-        # write size derived from it is reported. Every read that can reach the
-        # MTU happens inside this block, so the warning is not raised again.
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")
             mtu = getattr(self._client, "mtu_size", None)
-            write_size = self._write_payload_limit()
-            reported = self._reported_write_size()
-            coalesce = self._coalesce_size()
-        if not caught:
-            if isinstance(mtu, int):
-                facts["mtu"] = mtu
-            if write_size is not None:
-                facts["write_size"] = write_size
-        elif reported is not None:
-            facts["write_size"] = reported
+        # Only bleak's own default-MTU warning counts; an unrelated warning
+        # raised meanwhile (even from another thread) says nothing about the link.
+        if any("default MTU" in str(w.message) for w in caught):
+            return None
+        if not isinstance(mtu, int):
+            return None
+        return mtu
+
+    def _write_payload_limit(self) -> int | None:
+        """Largest no-response write the link takes, as the device reports it.
+
+        A known MTU less the 3-byte ATT header wins when it is larger: on BlueZ
+        the characteristic's size is captured before the MTU is negotiated and
+        stays at 20 (#190). Without a known MTU, the characteristic's size is used.
+        """
+        size = self._reported_write_size()
+        mtu = self._known_mtu()
+        if mtu is None:
+            return size
+        return max(size or 0, mtu - 3)
+
+    def link_facts(self) -> dict[str, float]:
+        """MTU, the write size, and the size and gap rows are sent at."""
+        facts: dict[str, float] = {}
+        # An MTU that is only bleak's default is not a fact about the link, so
+        # neither it nor a write size derived from it is reported.
+        mtu = self._known_mtu()
+        if mtu is not None:
+            facts["mtu"] = mtu
+        write_size = self._write_payload_limit()
+        if write_size is not None:
+            facts["write_size"] = write_size
+        coalesce = self._coalesce_size()
         facts["chunk_size"] = coalesce or BLE_WRITE_CHUNK_SIZE
         facts["chunk_gap_s"] = (
             BLE_COALESCED_WRITE_DELAY if coalesce else BLE_WRITE_CHUNK_DELAY
@@ -386,8 +438,7 @@ class BLETransport(BaseTransport):
         """Bytes per coalesced row write; 0 = don't coalesce.
 
         Read once per job (``begin_print`` clears the cache, so callers must call
-        it before each print). The MTU fallback is what makes bleak's BlueZ backend
-        warn when no MTU has been negotiated.
+        it before each print).
         """
         if self._coalesce is None:
             size = self._write_payload_limit()

@@ -278,6 +278,125 @@ def test_fresh_connect_uses_ble_session():
     run(_test())
 
 
+def _ensure_with_mtu_probe(*, reused: bool, acquire_error=None) -> list[str]:
+    """Run ``_ensure_printer`` and return the order of MTU and subscribe calls."""
+    calls: list[str] = []
+
+    async def _test():
+        device = NiimbotDevice("aa:bb:cc:dd:ee:ff", keep_connection=True)
+
+        async def _acquire():
+            calls.append("acquire")
+            if acquire_error is not None:
+                raise acquire_error
+
+        class _Client:
+            is_connected = True
+            _backend = type("_Backend", (), {"_acquire_mtu": staticmethod(_acquire)})()
+
+        client = _Client()
+
+        class _Session:
+            async def __aenter__(self):
+                return client
+
+            async def __aexit__(self, *_exc):
+                return None
+
+        class _Held:
+            heartbeat_payload = None
+
+            async def start_notify(self):
+                calls.append("subscribe")
+
+        if reused:
+            device.client = client  # type: ignore[assignment]
+            device._printer = _Held()  # type: ignore[assignment]
+        device._active_trace = SessionTrace()
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(
+                "custom_components.niimbot.niimprint.parser.ble_session",
+                lambda *_a, **_k: _Session(),
+            )
+            patch.setattr(
+                "custom_components.niimbot.niimprint.parser.PrinterClient",
+                lambda *_a, **_k: _Held(),
+            )
+            await device._ensure_printer(_Ble())  # type: ignore[arg-type]
+
+    run(_test())
+    return calls
+
+
+def test_a_new_link_acquires_the_mtu_before_subscribing():
+    assert _ensure_with_mtu_probe(reused=False) == ["acquire", "subscribe"]
+
+
+def test_a_failing_mtu_acquire_does_not_stop_the_connect():
+    calls = _ensure_with_mtu_probe(reused=False, acquire_error=OSError("dbus"))
+    assert calls == ["acquire", "subscribe"]
+
+
+def test_a_cancelled_acquire_leaves_no_stale_printer_for_the_next_call():
+    async def _test():
+        device = NiimbotDevice("aa:bb:cc:dd:ee:ff", keep_connection=True)
+        release = asyncio.Event()
+
+        async def _acquire():
+            await release.wait()
+
+        class _Client:
+            is_connected = True
+            _backend = type("_B", (), {"_acquire_mtu": staticmethod(_acquire)})()
+
+        class _Session:
+            async def __aenter__(self):
+                return _Client()
+
+            async def __aexit__(self, *_exc):
+                return None
+
+        class _Held:
+            heartbeat_payload = None
+
+            async def start_notify(self):
+                return None
+
+        created = []
+
+        def _make(*_a, **_k):
+            created.append(_Held())
+            return created[-1]
+
+        device._printer = _Held()  # type: ignore[assignment]  # the old link's
+        device._active_trace = SessionTrace()
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(
+                "custom_components.niimbot.niimprint.parser.ble_session",
+                lambda *_a, **_k: _Session(),
+            )
+            patch.setattr(
+                "custom_components.niimbot.niimprint.parser.PrinterClient", _make
+            )
+            first = asyncio.ensure_future(device._ensure_printer(_Ble()))  # type: ignore[arg-type]
+            await asyncio.sleep(0.01)
+            first.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await first
+            assert device._printer is None
+            release.set()
+            await asyncio.sleep(0.01)
+            await device._ensure_printer(_Ble())  # type: ignore[arg-type]
+        assert len(created) == 1
+        assert device._printer is created[0]
+
+    run(_test())
+
+
+def test_a_reused_link_does_not_acquire_the_mtu_again():
+    assert _ensure_with_mtu_probe(reused=True) == []
+
+
 def test_reused_connection_reuses_the_link():
     async def _test():
         device = NiimbotDevice("aa:bb:cc:dd:ee:ff", keep_connection=True)
