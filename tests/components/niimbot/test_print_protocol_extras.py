@@ -714,8 +714,8 @@ async def _written_sizes(client, transport, rows=10):
     return [len(data) for _, data, response in client.writes if response is False]
 
 
-async def test_writes_follow_the_characteristic_size_over_the_mtu():
-    client, transport = _transport_reporting(size=140, mtu=517)
+async def test_writes_follow_a_characteristic_size_larger_than_the_mtu_allows():
+    client, transport = _transport_reporting(size=140, mtu=100)
     sizes = await _written_sizes(client, transport)
     assert sizes[:-1] == [140] * (len(sizes) - 1)
     assert sum(sizes) == 10 * len(_b1_rows(1)[0])
@@ -728,7 +728,7 @@ async def test_a_reported_size_above_the_cap_is_capped():
 
 
 async def test_a_reported_20_byte_size_keeps_the_20_byte_path():
-    client, transport = _transport_reporting(size=20, mtu=517)
+    client, transport = _transport_reporting(size=20)
     (row,) = _b1_rows(1)
     await transport.write(row, response=False)
     assert [data for _, data, _ in client.writes] == [
@@ -766,9 +766,9 @@ async def test_a_client_that_reports_nothing_keeps_the_20_byte_path():
 
 
 async def test_link_facts_report_mtu_and_write_sizes():
-    client, transport = _transport_reporting(size=140, mtu=517)
+    client, transport = _transport_reporting(size=140, mtu=100)
     assert transport.link_facts() == {
-        "mtu": 517,
+        "mtu": 100,
         "write_size": 140,
         "chunk_size": 140,
         "chunk_gap_s": printer_module.BLE_COALESCED_WRITE_DELAY,
@@ -794,6 +794,169 @@ async def test_link_facts_cap_the_chunk_size():
     facts = transport.link_facts()
     assert facts["write_size"] == 1000
     assert facts["chunk_size"] == printer_module.BLE_COALESCE_MAX
+
+
+class _BlueZLikeClient(FakeClient):
+    """mtu_size warns and answers 23 until the backend has acquired the MTU."""
+
+    acquired = False
+
+    @property
+    def mtu_size(self):
+        if not self.acquired:
+            warnings.warn("Using default MTU value", stacklevel=2)
+            return 23
+        return 247
+
+    @mtu_size.setter
+    def mtu_size(self, value):
+        # This test controls the reported value through the getter.
+        pass
+
+
+def _bluez_transport(*, acquired: bool):
+    client = _BlueZLikeClient()
+    client.acquired = acquired
+    # BlueZ captured the characteristic's size before the MTU was negotiated.
+    client.services.get_characteristic = lambda uuid: SimpleNamespace(
+        max_write_without_response_size=20
+    )
+    return client, BLETransport(client)
+
+
+async def test_an_acquired_mtu_beats_the_stale_characteristic_size():
+    client, transport = _bluez_transport(acquired=True)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        assert transport._coalesce_size() == 237
+    sizes = await _written_sizes(client, transport)
+    assert sizes[0] == 237
+    assert set(sizes[:-1]) == {237}
+    assert transport.link_facts() == {
+        "mtu": 247,
+        "write_size": 244,
+        "chunk_size": 237,
+        "chunk_gap_s": printer_module.BLE_COALESCED_WRITE_DELAY,
+    }
+
+
+async def test_an_unacquired_mtu_keeps_the_20_byte_path_without_a_warning():
+    client, transport = _bluez_transport(acquired=False)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        assert transport._coalesce_size() == 0
+        facts = transport.link_facts()
+    assert facts == {
+        "write_size": 20,
+        "chunk_size": 20,
+        "chunk_gap_s": printer_module.BLE_WRITE_CHUNK_DELAY,
+    }
+
+
+async def test_a_proxy_reporting_237_and_a_real_mtu_is_unchanged():
+    client, transport = _transport_reporting(size=237, mtu=240)
+    assert transport._coalesce_size() == 237
+    assert transport.link_facts() == {
+        "mtu": 240,
+        "write_size": 237,
+        "chunk_size": 237,
+        "chunk_gap_s": printer_module.BLE_COALESCED_WRITE_DELAY,
+    }
+
+
+def _client_with_backend(acquire):
+    client = FakeClient()
+    client._backend = SimpleNamespace(_acquire_mtu=acquire)
+    return client
+
+
+async def test_acquire_mtu_calls_the_backend_once():
+    acquire = AsyncMock()
+    await printer_module.acquire_mtu(_client_with_backend(acquire))
+    acquire.assert_awaited_once_with()
+
+
+async def test_acquire_mtu_is_a_noop_without_a_backend_hook():
+    client = FakeClient()
+    client._backend = SimpleNamespace()
+    await printer_module.acquire_mtu(client)
+    await printer_module.acquire_mtu(MagicMock(spec=[]))
+
+
+@pytest.mark.parametrize(
+    "error", [BleakError("x"), AssertionError(), OSError("x"), RuntimeError("x")]
+)
+async def test_acquire_mtu_swallows_backend_errors(error):
+    await printer_module.acquire_mtu(_client_with_backend(AsyncMock(side_effect=error)))
+
+
+async def test_acquire_mtu_gives_up_waiting_but_lets_the_call_finish():
+    finished = asyncio.Event()
+
+    async def slow_then_fail():
+        await asyncio.sleep(0.05)
+        finished.set()
+        raise OSError("late")
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        await printer_module.acquire_mtu(
+            _client_with_backend(slow_then_fail), timeout=0.01
+        )
+        assert not finished.is_set()
+        await asyncio.wait_for(finished.wait(), 1)
+        while printer_module._MTU_TASKS:
+            await asyncio.sleep(0.01)
+
+
+async def test_an_unrelated_warning_does_not_hide_a_known_mtu():
+    class NoisyClient(FakeClient):
+        @property
+        def mtu_size(self):
+            warnings.warn("something else", DeprecationWarning, stacklevel=2)
+            return 247
+
+        @mtu_size.setter
+        def mtu_size(self, value):
+            # This test controls the reported value through the getter.
+            pass
+
+    client = NoisyClient()
+    client.services.get_characteristic = lambda uuid: SimpleNamespace(
+        max_write_without_response_size=20
+    )
+    transport = BLETransport(client)
+    assert transport._coalesce_size() == 237
+    assert transport.link_facts()["mtu"] == 247
+
+
+async def test_a_cancelled_caller_leaves_the_acquire_running():
+    release = asyncio.Event()
+    inner: list[asyncio.Task] = []
+
+    async def acquire():
+        inner.append(asyncio.current_task())
+        await release.wait()
+
+    outer = asyncio.ensure_future(
+        printer_module.acquire_mtu(_client_with_backend(acquire))
+    )
+    await asyncio.sleep(0.01)
+    outer.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await outer
+    (task,) = inner
+    assert not task.cancelled()
+    assert task in printer_module._MTU_TASKS
+    release.set()
+    await asyncio.wait_for(task, 1)
+    await asyncio.sleep(0)
+    assert task not in printer_module._MTU_TASKS
+
+
+async def test_an_acquire_that_is_itself_cancelled_returns_quietly():
+    acquire = AsyncMock(side_effect=asyncio.CancelledError)
+    await printer_module.acquire_mtu(_client_with_backend(acquire))
 
 
 async def test_link_facts_leave_out_an_mtu_bleak_only_defaulted():

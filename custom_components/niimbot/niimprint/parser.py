@@ -35,7 +35,14 @@ from .model import (
     supports_print_test_page,
     supports_ribbon_rfid,
 )
-from .printer import InfoEnum, PrinterClient, PrinterError, PrinterTimeout, SoundEnum
+from .printer import (
+    InfoEnum,
+    PrinterClient,
+    PrinterError,
+    PrinterTimeout,
+    SoundEnum,
+    acquire_mtu,
+)
 
 
 def _battery_percentage(
@@ -442,6 +449,12 @@ class NiimbotDevice:
         if same_link:
             self._printer._heartbeat_payload = self._heartbeat_payload
             return self._printer
+        # The old PrinterClient is bound to the previous client; drop it now so a
+        # cancellation below cannot leave it paired with the new link.
+        self._printer = None
+        # A local BlueZ adapter only reports its MTU once acquired; without it
+        # rows go out in 20-byte writes (#190). A no-op on other backends.
+        await acquire_mtu(self.client)
         self._printer = PrinterClient(
             self.client, heartbeat_payload=self._heartbeat_payload
         )
