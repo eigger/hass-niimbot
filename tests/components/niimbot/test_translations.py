@@ -9,6 +9,7 @@ COMPONENT_DIR = os.path.join(
 STRINGS_PATH = os.path.join(COMPONENT_DIR, "strings.json")
 EN_PATH = os.path.join(COMPONENT_DIR, "translations", "en.json")
 KO_PATH = os.path.join(COMPONENT_DIR, "translations", "ko.json")
+NL_PATH = os.path.join(COMPONENT_DIR, "translations", "nl.json")
 
 EXPECTED_OPTION_KEYS = {
     "scan_interval",
@@ -27,15 +28,17 @@ def test_json_files_are_valid():
     strings = _load_json(STRINGS_PATH)
     en = _load_json(EN_PATH)
     ko = _load_json(KO_PATH)
+    nl = _load_json(NL_PATH)
 
     assert isinstance(strings, dict)
     assert isinstance(en, dict)
     assert isinstance(ko, dict)
+    assert isinstance(nl, dict)
 
 
 def test_config_flow_options_and_descriptions_are_complete():
     """Test that all options and data descriptions exist for config steps and options flow."""
-    for path in (STRINGS_PATH, EN_PATH, KO_PATH):
+    for path in (STRINGS_PATH, EN_PATH, KO_PATH, NL_PATH):
         data = _load_json(path)
 
         # Check config.step.user

@@ -1,0 +1,275 @@
+{
+    "config": {
+        "abort": {
+            "already_configured": "Apparaat is al geconfigureerd",
+            "already_in_progress": "De configuratie is al bezig",
+            "cannot_connect": "Kan geen verbinding maken",
+            "no_devices_found": "Geen apparaten gevonden",
+            "unknown": "Onverwachte fout"
+        },
+        "flow_title": "{name}",
+        "step": {
+            "bluetooth_confirm": {
+                "description": "Wil je {name} instellen?",
+                "data": {
+                    "scan_interval": "Scaninterval",
+                    "keep_connection": "BLE-verbinding openhouden",
+                    "use_cloud_label_info": "Labelinformatie online ophalen"
+                },
+                "data_description": {
+                    "scan_interval": "Interval in seconden waarmee de printerstatus wordt opgevraagd (batterij, printkoptemperatuur, RFID-/labelinformatie, enz.). Lagere waarden werken de status sneller bij, maar kosten meer batterij.",
+                    "keep_connection": "Houd de bluetoothverbinding continu open in plaats van na elke handeling te verbreken. Dit voorkomt wachttijd voor het opnieuw verbinden bij het printen, maar kost meer batterij en andere apparaten kunnen dan geen verbinding met de printer maken.",
+                    "use_cloud_label_info": "Zoek de naam en het formaat van het geplaatste label op bij een NIIMBOT-server aan de hand van de productcode (barcode). Standaard uit. Alleen de productcode wordt verstuurd: geen serienummer, tag-ID of andere apparaatgegevens."
+                }
+            },
+            "user": {
+                "data": {
+                    "address": "Apparaat",
+                    "scan_interval": "Scaninterval",
+                    "keep_connection": "BLE-verbinding openhouden",
+                    "use_cloud_label_info": "Labelinformatie online ophalen"
+                },
+                "description": "Kies een apparaat om in te stellen",
+                "data_description": {
+                    "scan_interval": "Interval in seconden waarmee de printerstatus wordt opgevraagd (batterij, printkoptemperatuur, RFID-/labelinformatie, enz.). Lagere waarden werken de status sneller bij, maar kosten meer batterij.",
+                    "keep_connection": "Houd de bluetoothverbinding continu open in plaats van na elke handeling te verbreken. Dit voorkomt wachttijd voor het opnieuw verbinden bij het printen, maar kost meer batterij en andere apparaten kunnen dan geen verbinding met de printer maken.",
+                    "use_cloud_label_info": "Zoek de naam en het formaat van het geplaatste label op bij een NIIMBOT-server aan de hand van de productcode (barcode). Standaard uit. Alleen de productcode wordt verstuurd: geen serienummer, tag-ID of andere apparaatgegevens."
+                }
+            }
+        }
+    },
+    "options": {
+        "flow_title": "{name}",
+        "step": {
+            "init": {
+                "data": {
+                    "scan_interval": "Scaninterval",
+                    "keep_connection": "BLE-verbinding openhouden",
+                    "use_cloud_label_info": "Labelinformatie online ophalen",
+                    "allow_ai_printing": "Printen door AI toestaan"
+                },
+                "description": "Wijzig de opties van je apparaat",
+                "data_description": {
+                    "scan_interval": "Interval in seconden waarmee de printerstatus wordt opgevraagd (batterij, printkoptemperatuur, RFID-/labelinformatie, enz.). Lagere waarden werken de status sneller bij, maar kosten meer batterij.",
+                    "keep_connection": "Houd de bluetoothverbinding continu open in plaats van na elke handeling te verbreken. Dit voorkomt wachttijd voor het opnieuw verbinden bij het printen, maar kost meer batterij en andere apparaten kunnen dan geen verbinding met de printer maken.",
+                    "use_cloud_label_info": "Zoek de naam en het formaat van het geplaatste label op bij een NIIMBOT-server aan de hand van de productcode (barcode). Standaard uit. Alleen de productcode wordt verstuurd: geen serienummer, tag-ID of andere apparaatgegevens.",
+                    "allow_ai_printing": "Laat AI-agents (Assist, de MCP-server) echte labels printen op deze printer. Standaard uit: agents kunnen dan nog wel printers opvragen en voorbeelden maken, maar printen verbruikt labels en kan niet ongedaan worden gemaakt."
+                }
+            }
+        }
+    },
+    "services": {
+        "print": {
+            "name": "Label printen",
+            "description": "Print een Niimbot-label.",
+            "fields": {
+                "payload": {
+                    "name": "Payload",
+                    "description": "Payload die beschrijft wat er getekend moet worden."
+                },
+                "rotate": {
+                    "name": "Draaien",
+                    "description": "Draaiing van het label (0, 90, 180, 270). Standaard: 0."
+                },
+                "width": {
+                    "name": "Breedte",
+                    "description": "Labelbreedte in pixels. Als deze ontbreekt en 'Labelinformatie online ophalen' de geplaatste rol heeft herkend, wordt het printformaat uit de catalogus gebruikt."
+                },
+                "height": {
+                    "name": "Hoogte",
+                    "description": "Labelhoogte in pixels. Als deze ontbreekt en 'Labelinformatie online ophalen' de geplaatste rol heeft herkend, wordt het printformaat uit de catalogus gebruikt."
+                },
+                "density": {
+                    "name": "Dichtheid",
+                    "description": "Printdichtheid. Het bereik hangt af van het printermodel (meestal 1-5, soms tot 20). Laat leeg voor de standaardwaarde van het model."
+                },
+                "label_type": {
+                    "name": "Labeltype",
+                    "description": "Code van het labeltype (1=Gap, 2=Black, 3=Continuous, 4=Perforated, 5=Transparent, 6=PvcTag, 10=BlackMarkGap, 11=HeatShrinkTube). Als deze ontbreekt, wordt het papiertype uit de online catalogus gebruikt als dat bekend is, en anders het standaard papiertype van het model."
+                },
+                "copies": {
+                    "name": "Aantal",
+                    "description": "Aantal kopieën van hetzelfde label. Standaard: 1."
+                },
+                "preview": {
+                    "name": "Voorbeeld van de afbeelding",
+                    "description": "Geef de afbeelding terug als base64-URL in plaats van te printen."
+                }
+            }
+        },
+        "refresh_info": {
+            "name": "Printerinformatie verversen",
+            "description": "Lees de opgeslagen printerinstellingen opnieuw in (dichtheid, snelheid, labeltype, automatisch uitschakelen, batterijniveau)."
+        }
+    },
+    "entity": {
+        "binary_sensor": {
+            "cover": {
+                "name": "Klep",
+                "state": {
+                    "on": "Open",
+                    "off": "Dicht"
+                }
+            },
+            "paper": {
+                "name": "Papier",
+                "state": {
+                    "on": "Geplaatst",
+                    "off": "Leeg"
+                }
+            },
+            "rfid": {
+                "name": "RFID",
+                "state": {
+                    "on": "Leesbaar",
+                    "off": "Niet leesbaar"
+                }
+            },
+            "ribbon_paper": {
+                "name": "Lint geplaatst",
+                "state": {
+                    "on": "Geplaatst",
+                    "off": "Leeg"
+                }
+            },
+            "ribbon_rfid": {
+                "name": "Lint-RFID",
+                "state": {
+                    "on": "Leesbaar",
+                    "off": "Niet leesbaar"
+                }
+            }
+        },
+        "sensor": {
+            "printhead_temperature": {
+                "name": "Printkoptemperatuur"
+            },
+            "wifi_rssi": {
+                "name": "Wifi-signaal"
+            },
+            "voltage_state": {
+                "name": "Spanningsstatus"
+            },
+            "lighting_error": {
+                "name": "Foutcode indicatielampje"
+            },
+            "last_error": {
+                "name": "Laatste fout"
+            },
+            "density": {
+                "name": "Printdichtheid"
+            },
+            "printspeed": {
+                "name": "Printsnelheid"
+            },
+            "labeltype": {
+                "name": "Labeltype"
+            },
+            "protocol_version": {
+                "name": "Protocolversie"
+            },
+            "colour_support": {
+                "name": "Kleurondersteuning"
+            },
+            "print_area": {
+                "name": "Printgebied"
+            },
+            "labels_remaining": {
+                "name": "Labels resterend"
+            },
+            "labels_used": {
+                "name": "Labels gebruikt"
+            },
+            "labels_total": {
+                "name": "Labels totaal"
+            },
+            "consumable_usage": {
+                "name": "Verbruik rol"
+            },
+            "label_sku": {
+                "name": "Label-SKU"
+            },
+            "cloud_label_info": {
+                "name": "Labelinformatie (online)"
+            },
+            "consumable_type": {
+                "name": "Materiaal rol"
+            },
+            "tag_uuid": {
+                "name": "Tag-UUID"
+            },
+            "ribbon_remaining": {
+                "name": "Lint resterend"
+            },
+            "ribbon_used": {
+                "name": "Lint gebruikt"
+            },
+            "ribbon_total": {
+                "name": "Lint totaal"
+            },
+            "ribbon_usage": {
+                "name": "Verbruik lint"
+            },
+            "ribbon_sku": {
+                "name": "Lint-SKU"
+            },
+            "ribbon_type": {
+                "name": "Materiaal lint"
+            },
+            "ribbon_tag_uuid": {
+                "name": "Lint-tag-UUID"
+            },
+            "print_duration": {
+                "name": "Printduur"
+            },
+            "print_progress": {
+                "name": "Printvoortgang"
+            },
+            "last_failure": {
+                "name": "Laatste mislukking"
+            },
+            "error_count": {
+                "name": "Aantal fouten"
+            }
+        },
+        "select": {
+            "auto_shutdown": {
+                "name": "Automatisch uitschakelen",
+                "state": {
+                    "15_min": "15 min",
+                    "30_min": "30 min",
+                    "45_60_min": "45–60 min",
+                    "60_min_never": "60 min / nooit"
+                }
+            }
+        },
+        "switch": {
+            "connection_sound": {
+                "name": "Verbindingsgeluid",
+                "state": {
+                    "on": "Aan",
+                    "off": "Uit"
+                }
+            }
+        },
+        "image": {
+            "last_label_made": {
+                "name": "Laatst gemaakte label"
+            }
+        },
+        "button": {
+            "calibrate_label_position": {
+                "name": "Papier kalibreren"
+            },
+            "calibrate_roll_feed": {
+                "name": "Rolinvoer kalibreren"
+            },
+            "reset_printer_settings": {
+                "name": "Printerinstellingen resetten"
+            },
+            "print_test_page": {
+                "name": "Testpagina printen"
+            }
+        }
+    }
+}
