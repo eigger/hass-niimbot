@@ -135,6 +135,7 @@ async def test_api_is_registered_with_its_tools(
     assert set(tools) == {"list_printers", "get_payload_guide", "print_label"}
     assert "list_printers" in instance.api_prompt
     assert all(tool.integration == DOMAIN for tool in tools.values())
+    assert instance.custom_serializer is llm.selector_serializer
     if hasattr(llm, "ToolAnnotations"):
         assert tools["list_printers"].annotations.read_only
         assert tools["get_payload_guide"].annotations.read_only
@@ -196,7 +197,6 @@ async def test_older_home_assistant_without_tool_result_or_annotations(
     assert len(result["printers"]) == 1
     # No ToolAnnotations: the module attributes are None and the tools declare none.
     monkeypatch.delattr(llm, "ToolAnnotations", raising=False)
-    monkeypatch.delattr(llm, "selector_serializer", raising=False)
     import importlib
 
     module = importlib.reload(llm_api)
@@ -206,9 +206,6 @@ async def test_older_home_assistant_without_tool_result_or_annotations(
         instance = await module.NiimbotLLMAPI(
             hass=hass, id="x", name="x"
         ).async_get_api_instance(ctx(hass_admin_user))
-        assert instance.custom_serializer is None or not hasattr(
-            llm, "selector_serializer"
-        )
         assert {tool.name for tool in instance.tools} == {
             "list_printers",
             "get_payload_guide",

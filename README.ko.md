@@ -8,7 +8,7 @@ imagespec 레이아웃을 Niimbot Bluetooth 프린터로 전송해 라벨을 인
 <!-- hass-standards:badges:start -->
 [![Release](https://img.shields.io/github/v/release/eigger/hass-niimbot?style=flat)](https://github.com/eigger/hass-niimbot/releases)
 [![HACS Default](https://img.shields.io/badge/HACS-Default-41BDF5?style=flat)](#설치)
-[![Home Assistant minimum](https://img.shields.io/badge/HA-%E2%89%A5%202025.1.0-41BDF5?style=flat)](hacs.json)
+[![Home Assistant minimum](https://img.shields.io/badge/HA-%E2%89%A5%202026.8.0-41BDF5?style=flat)](hacs.json)
 [![Tests](https://img.shields.io/github/actions/workflow/status/eigger/hass-niimbot/tests.yml?branch=master&style=flat&label=Tests)](https://github.com/eigger/hass-niimbot/actions/workflows/tests.yml)
 [![Validate](https://img.shields.io/github/actions/workflow/status/eigger/hass-niimbot/validate.yml?branch=master&style=flat&label=Validate)](https://github.com/eigger/hass-niimbot/actions/workflows/validate.yml)
 [![License](https://img.shields.io/github/license/eigger/hass-niimbot?style=flat)](LICENSE)
@@ -22,8 +22,8 @@ imagespec 레이아웃을 Niimbot Bluetooth 프린터로 전송해 라벨을 인
 
 ## 요구사항
 
-- **Home Assistant:** 2025.1.0 이상.
-- **Python:** 기존 런타임 의존성 때문에 3.13 이상이 필요합니다. Python 3.12에서 실행하는 Home Assistant 2025.1은 호환 런타임을 사용하세요.
+- **Home Assistant:** 2026.8.0 이상.
+- **Python:** 3.14.2 이상 (Home Assistant 2026.8 요구 사항).
 - **Bluetooth:** 연결 가능한 Home Assistant Bluetooth 어댑터 또는 활성 ESPHome Bluetooth 프록시.
 - **기기:** 지원되는 Niimbot BLE 프린터.
 

@@ -8,7 +8,7 @@ A Home Assistant custom integration that prints labels on Niimbot Bluetooth prin
 <!-- hass-standards:badges:start -->
 [![Release](https://img.shields.io/github/v/release/eigger/hass-niimbot?style=flat)](https://github.com/eigger/hass-niimbot/releases)
 [![HACS Default](https://img.shields.io/badge/HACS-Default-41BDF5?style=flat)](#installation)
-[![Home Assistant minimum](https://img.shields.io/badge/HA-%E2%89%A5%202025.1.0-41BDF5?style=flat)](hacs.json)
+[![Home Assistant minimum](https://img.shields.io/badge/HA-%E2%89%A5%202026.8.0-41BDF5?style=flat)](hacs.json)
 [![Tests](https://img.shields.io/github/actions/workflow/status/eigger/hass-niimbot/tests.yml?branch=master&style=flat&label=Tests)](https://github.com/eigger/hass-niimbot/actions/workflows/tests.yml)
 [![Validate](https://img.shields.io/github/actions/workflow/status/eigger/hass-niimbot/validate.yml?branch=master&style=flat&label=Validate)](https://github.com/eigger/hass-niimbot/actions/workflows/validate.yml)
 [![License](https://img.shields.io/github/license/eigger/hass-niimbot?style=flat)](LICENSE)
@@ -22,8 +22,8 @@ A Home Assistant custom integration that prints labels on Niimbot Bluetooth prin
 
 ## Requirements
 
-- **Home Assistant:** 2025.1.0 or later.
-- **Python:** 3.13 or later for the existing runtime dependencies. Home Assistant 2025.1 installations using Python 3.12 need a compatible runtime.
+- **Home Assistant:** 2026.8.0 or later.
+- **Python:** 3.14.2 or later (required by Home Assistant 2026.8).
 - **Bluetooth:** A connectable Home Assistant Bluetooth adapter or an active ESPHome Bluetooth proxy.
 - **Device:** A supported Niimbot BLE printer.
 

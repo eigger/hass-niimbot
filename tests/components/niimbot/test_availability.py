@@ -7,8 +7,11 @@ from unittest.mock import AsyncMock, patch
 
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.device_registry import CONNECTION_BLUETOOTH
+from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.niimbot.entity import async_sync_device_registry
+from custom_components.niimbot.llm_api import _device_of
 
 from .conftest import ADDRESS, device_of, make_ble_device, setup_entry
 
@@ -124,8 +127,8 @@ async def test_registry_never_overwritten_with_empty(
     registry = dr.async_get(hass)
     empty = type(device.ble_data)(address=ADDRESS)
     with patch.object(registry, "async_update_device") as update:
-        async_sync_device_registry(hass, empty)
-        async_sync_device_registry(hass, device.ble_data)  # unchanged
+        async_sync_device_registry(hass, empty, entry.entry_id)
+        async_sync_device_registry(hass, device.ble_data, entry.entry_id)  # unchanged
     update.assert_not_called()
     assert device_of(hass, entry_id=entry.entry_id).model == known.model
 
@@ -154,3 +157,44 @@ async def test_registry_updated_by_non_poll_data_update(hass, enable_bluetooth):
     device = device_of(hass, entry_id=entry.entry_id)
     assert device.model == "B1"
     assert device.sw_version == "5.1"
+
+
+async def test_registry_sync_ignores_another_integrations_device(
+    hass, enable_bluetooth, printer_response
+):
+    """Another integration's device with the same Bluetooth address is not touched.
+
+    Connections are unique per config entry, so the same address can belong to
+    two devices. The lookup is scoped to the Niimbot entry. The foreign device is
+    registered first, so it comes first in the registry's matches. (An unscoped
+    lookup on 2026.8+ would also pick Niimbot's own device here, because it prefers
+    the calling integration's device, so this checks the outcome rather than which
+    API resolved it.)
+    """
+    other = MockConfigEntry(domain="other_ble", title="Other")
+    other.add_to_hass(hass)
+    registry = dr.async_get(hass)
+    foreign = registry.async_get_or_create(
+        config_entry_id=other.entry_id,
+        connections={(CONNECTION_BLUETOOTH, ADDRESS)},
+        name="Foreign",
+        model="Foreign model",
+    )
+
+    entry = await setup_entry(hass)
+    own = device_of(hass, entry_id=entry.entry_id)
+    assert own.id != foreign.id
+    assert _device_of(hass, entry).id == own.id
+
+    device = entry.runtime_data.device
+    with _printer_reachable(device, printer_response):
+        await entry.runtime_data.coordinator.async_refresh()
+        await hass.async_block_till_done()
+
+    assert device_of(hass, entry_id=entry.entry_id).model == device.ble_data.model
+    assert device_of(hass, entry_id=entry.entry_id).serial_number == "TEST00001"
+    untouched = registry.async_get(foreign.id)
+    assert untouched.model == "Foreign model"
+    assert untouched.sw_version is None
+    assert untouched.serial_number is None
+    assert untouched.config_entry_id == other.entry_id

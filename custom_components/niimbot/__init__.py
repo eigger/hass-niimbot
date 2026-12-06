@@ -303,7 +303,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: NiimbotConfigEntry) -> b
         That can be later than entity (device) creation, and through any path
         that updates coordinator data (poll, print, refresh, settings).
         """
-        async_sync_device_registry(hass, coordinator.data)
+        async_sync_device_registry(hass, coordinator.data, entry.entry_id)
 
     entry.async_on_unload(coordinator.async_add_listener(_sync_device_registry))
 

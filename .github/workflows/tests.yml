@@ -26,9 +26,9 @@ jobs:
     uses: eigger/hass-repo-standards/.github/workflows/python-tests.yml@v1.3.3 # reviewed shared standards release
     with:
       domain: niimbot
-      python-versions: '["3.13"]'
+      python-versions: '["3.14"]'
       requirements: requirements_test_min.txt
-      expected-ha-version: '2025.1.0'
+      expected-ha-version: '2026.8.0'
       test-profile: ha
       dependency-modes: '["current", "minimum"]'
       minimum-packages: '["blesession", "imagespec"]'

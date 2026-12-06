@@ -15,9 +15,9 @@ Run from the repository root, using a separate virtual environment for each row:
 | Scope | Python | Home Assistant | pytest-homeassistant-custom-component | Requirements |
 |---|---|---|---|---|
 | Current | 3.14 | 2026.10.2 | 0.13.373 | `requirements_test.txt` |
-| Declared HA minimum | 3.13 | 2025.1.0 | 0.13.201 | `requirements_test_min.txt` |
+| Declared HA minimum | 3.14 | 2026.8.0 | 0.13.354 | `requirements_test_min.txt` |
 
-The existing runtime library versions require Python 3.13 or later. HA 2025.1 running Python 3.12 cannot install them. The support minimum in `hacs.json` remains 2025.1.0. Current testing and the support minimum are independent policies.
+The support minimum in `hacs.json` is HA 2026.8.0, the first release with the per-entry device registry lookup `async_get_device_by_connection` (the lookup without a config entry is deprecated, issue #194). HA 2026.8.0 requires Python 3.14.2 or later. Current testing and the support minimum are independent policies.
 
 For current testing:
 
@@ -43,7 +43,7 @@ python -m pytest tests/components/niimbot/ -q --timeout 120 --ignore=tests/compo
 
 Bootstrap HA to read its component manifests, then resolve the complete requirement set together as shown above; do not install component pins in isolation.
 
-For minimum HA, create a separate Python 3.13 virtual environment and substitute `requirements_test_min.txt`. To test exact library minimums in either HA environment, add `blesession==0.9.0` and `imagespec[datamatrix]==1.1.0` constraints to installation, confirm installed versions and rerun `pip check` and the payload contract followed by the same regression suite. The Tests workflow runs both dependency modes for both HA environments.
+For minimum HA, create a separate Python 3.14 virtual environment and substitute `requirements_test_min.txt`. To test exact library minimums in either HA environment, add `blesession==0.9.0` and `imagespec[datamatrix]==1.1.0` constraints to installation, confirm installed versions and rerun `pip check` and the payload contract followed by the same regression suite. The Tests workflow runs both dependency modes for both HA environments.
 
 Tests follow the [real HA testing policy](https://github.com/eigger/hass-repo-standards/blob/v1.0.0/docs/testing.md). `tests/components/niimbot/` uses actual HA fixtures, config flow/entry loading, platform entities and unloading. Mock external Bluetooth transport or cloud responses, not HA core modules. Protocol regression tests supplement these integration tests. See [ADOPTION_CHECKLIST.md](ADOPTION_CHECKLIST.md) for actual executed versions, results and limitations; the table above is the environment contract, not an assertion that every check has run.
 

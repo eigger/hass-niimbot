@@ -36,7 +36,9 @@ _DEVICE_FIELDS = ("model", "hw_version", "sw_version", "serial_number")
 
 
 @callback
-def async_sync_device_registry(hass: HomeAssistant, ble_data: BLEData) -> None:
+def async_sync_device_registry(
+    hass: HomeAssistant, ble_data: BLEData, config_entry_id: str
+) -> None:
     """Push newly learned model/firmware/serial into the device registry.
 
     The values only exist after the first successful connection, which may be
@@ -44,8 +46,8 @@ def async_sync_device_registry(hass: HomeAssistant, ble_data: BLEData) -> None:
     never overwrite known ones, and the registry is only touched on change.
     """
     registry = dr.async_get(hass)
-    device = registry.async_get_device(
-        connections={(CONNECTION_BLUETOOTH, ble_data.address)}
+    device = registry.async_get_device_by_connection(
+        (CONNECTION_BLUETOOTH, ble_data.address), config_entry_id
     )
     if device is None:
         return

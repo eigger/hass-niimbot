@@ -2,7 +2,7 @@
 
 ## Install
 
-Requires HA 2025.1.0 or later and Python 3.13 or later for the existing blesession/imagespec requirements. HA 2025.1 running Python 3.12 cannot install those packages.
+Requires HA 2026.8.0 or later (Python 3.14.2 or later, as HA itself requires). 2026.8.0 is the first release with the per-entry device registry lookup that replaces the deprecated one (issue #194).
 
 1. In HACS, search for **Niimbot** in the default catalog and install it, or copy `custom_components/niimbot` into your Home Assistant configuration.
 2. Restart Home Assistant.
