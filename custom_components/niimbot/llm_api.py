@@ -157,17 +157,14 @@ class NiimbotLLMAPI(llm.API):
         summary = ""
         if await _is_admin(self.hass, llm_context):
             summary = _printer_summary(self.hass)
-        extra: dict[str, Any] = {}
-        if hasattr(llm, "selector_serializer"):
-            # The serializer Home Assistant's own Assist API uses: it returns the
-            # "unsupported" marker of whichever schema converter the MCP Server has.
-            extra["custom_serializer"] = llm.selector_serializer
         return llm.APIInstance(
             api=self,
             api_prompt=API_PROMPT,
             llm_context=llm_context,
             tools=[ListPrintersTool(), PayloadGuideTool(), PrintLabelTool(summary)],
-            **extra,
+            # The serializer Home Assistant's own Assist API uses: it returns the
+            # "unsupported" marker of whichever schema converter the MCP Server has.
+            custom_serializer=llm.selector_serializer,
         )
 
 
@@ -203,11 +200,7 @@ def _loaded_entries(hass: HomeAssistant) -> list[NiimbotConfigEntry]:
 def _device_of(hass: HomeAssistant, entry: NiimbotConfigEntry) -> dr.DeviceEntry | None:
     registry = dr.async_get(hass)
     connection = (CONNECTION_BLUETOOTH, entry.runtime_data.address)
-    # Home Assistant 2026.x deprecates the lookup without a config entry (connections
-    # are no longer unique across entries); older releases only have that one.
-    if hasattr(registry, "async_get_device_by_connection"):
-        return registry.async_get_device_by_connection(connection, entry.entry_id)
-    return registry.async_get_device(connections={connection})
+    return registry.async_get_device_by_connection(connection, entry.entry_id)
 
 
 def _device_name(hass: HomeAssistant, entry: NiimbotConfigEntry) -> str:

@@ -7,7 +7,7 @@
 - 검토일: 2026-10-20; 이전 기준 `0490b2ad8378364b487746ea18fca7a0e1d22edc`에서 공식 Hassfest source 검증 호환 경로 채택
 - profile: integration / ha; 실제 domain `niimbot`, 기본 브랜치 `master`
 - 시작 커밋: `96b6482f419c3f77efd83c627cfefaacd6f22733` (PR #130 병합 후); 통합 버전 `4.2.3`
-- 지원 최소 HA `2025.1.0` / Python `3.13` 유지; current HA `2026.10.2` / Python `3.14`
+- 지원 최소 HA `2025.1.0` / Python `3.13` 유지; current HA `2026.10.2` / Python `3.14` (이후 지원 최소는 HA `2026.8.0` / Python `3.14`로 상향: 아래 2026-12-07 기록)
 - 구현: implement; 독립 리뷰·검증: review; 최종 통합·PR: root
 - 실제 검증 및 남은 작업: [HACS 설치·배지·카테고리 후속 검토](ADOPTION_CHECKLIST.md#hacs-설치배지카테고리-후속-검토)
 - 중앙 현황: 이번 시작·단계 기록을 로컬 중앙 checkout의 niimbot 행에 반영; 원격 반영은 별도 상태로 보고
@@ -114,3 +114,8 @@ HACS9개·Hassfest 및 HA4조합 각151passed를 점검표에 기록했습니다
 - 사용자 요청에 따라 현재 중앙 참조를 immutable `v1.0.0` / resolved SHA `44349ee5621eea5d80e5c427f7a2435d2c2491bb`로 전환했습니다. 중앙 workflow/action caller는 exact release tag를, `standards-ref`는 resolved full SHA를 사용합니다.
 - 범위는 중앙 참조·기록 정합화뿐입니다. 기존 지원 최소, 통합 버전, manifest, 런타임 요구사항, 구현, 테스트와 CI의 caller-owned 설정은 보존했습니다.
 - 과거 SHA·검증·예외 기록은 역사적 증거로 보존합니다. 이번 변경은 generated reference-only 범위이므로 GOV-05 자체 검토이며 PR CI/병합은 대기 상태입니다.
+
+## 2026-12-07 지원 최소 HA 상향 (이슈 #194)
+
+- HA 2026.12에서 config entry 없는 `device_registry.async_get_device` 조회가 폐기 예정(2027.8 제거)이 되어, 기기 레지스트리 조회를 config entry 단위의 `async_get_device_by_connection`으로 옮겼습니다. 이 API는 HA `2026.8.0`에 처음 포함되므로 `hacs.json`의 지원 최소를 `2025.1.0`에서 `2026.8.0`으로 올리고, HA 2026.8의 요구에 따라 Python `3.14`(3.14.2 이상) 환경으로 최소 HA CI(`requirements_test_min.txt`: HA `2026.8.0` / plugin `0.13.354`)를 바꿨습니다.
+- 중앙 기준 SHA·예외·통합 버전·런타임 의존성은 변경하지 않았습니다. 위의 과거 기록과 ADOPTION_CHECKLIST.md의 검증 수치는 당시 증거로 보존합니다.
