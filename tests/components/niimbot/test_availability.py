@@ -197,4 +197,4 @@ async def test_registry_sync_ignores_another_integrations_device(
     assert untouched.model == "Foreign model"
     assert untouched.sw_version is None
     assert untouched.serial_number is None
-    assert untouched.config_entries == {other.entry_id}
+    assert untouched.config_entry_id == other.entry_id
