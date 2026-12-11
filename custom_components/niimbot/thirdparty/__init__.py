@@ -13,12 +13,14 @@ from collections.abc import Iterable
 from .base import ThirdPartyPrinterDevice
 from .escpos import EscPosLabelPrinter
 from .gb01 import Gb01Printer
+from .marklife import MarklifeP15Printer
 
 FAMILY_NIIMBOT = "niimbot"
 
 DRIVERS: dict[str, type[ThirdPartyPrinterDevice]] = {
     EscPosLabelPrinter.FAMILY: EscPosLabelPrinter,
     Gb01Printer.FAMILY: Gb01Printer,
+    MarklifeP15Printer.FAMILY: MarklifeP15Printer,
 }
 
 # (name prefix, family). Checked before the Niimbot rules: some printers of
@@ -30,6 +32,8 @@ NAME_PREFIXES: tuple[tuple[str, str], ...] = (
     ("GB01", Gb01Printer.FAMILY),
     ("GB02", Gb01Printer.FAMILY),
     ("GB03", Gb01Printer.FAMILY),
+    # Marklife P15 advertises the Niimbot service UUID: the name decides.
+    ("P15_", MarklifeP15Printer.FAMILY),
 )
 
 

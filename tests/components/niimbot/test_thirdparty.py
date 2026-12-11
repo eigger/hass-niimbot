@@ -38,6 +38,7 @@ from .test_config_flow import _make_discovery_info
         ("mpt-ii", [], "escpos"),
         ("X6h-0000", [], "gb01"),
         ("GB02", [], "gb01"),
+        ("P15_ZE000_BLE", [NIIMBOT_SERVICE_UUID], "marklife"),
         ("B1-1234", [NIIMBOT_SERVICE_UUID], None),
         (None, [], None),
     ],

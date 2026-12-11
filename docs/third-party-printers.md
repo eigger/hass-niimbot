@@ -86,3 +86,44 @@ data:
       y: 10
       size: 60
 ```
+
+## Marklife P15 (L11 protocol)
+
+| Item           | Value                                                   |
+| -------------- | ------------------------------------------------------- |
+| Discovery      | advertised name `P15_*` (it also advertises the Niimbot UUID) |
+| GATT           | service `ff00` (not advertised): `ff02` data, `ff03` credits, `ff01` result |
+| Printhead      | 96 px (12 mm, 203 dpi), narrower images are centred     |
+| Density        | 1-3, default 2                                          |
+| Label types    | 1 (gap), 3 (continuous)                                 |
+
+The job is a raster image between `10 FF F1 02` and `10 FF F1 45`. Writes are
+at most 95 bytes, follow the printer's credits on `ff03`, start at least
+0.3 s apart and are acknowledged where `ff02` allows it. The final piece
+(feed and end) goes as its own write once all credits have returned. The
+action waits for the printer's result on `ff01` (`OK`/`AA`, or `FF xx`:
+paper, lid, temperature, battery) and fails with that reason.
+
+Known issue: over BLE some P15 labels show white streaks or a damaged end,
+while the same bytes print clean over classic Bluetooth. The measures above
+reduce it; the cause is not known. A 40 x 12 mm label takes about 12 s to
+send.
+
+A 40 x 12 mm label is drawn lying (320 x 96) and turned upright for the
+head; with this rotation the text reads along the label:
+
+```yaml
+action: niimbot.print
+target:
+  device_id: <P15 device>
+data:
+  width: 320
+  height: 96
+  rotate: 270
+  payload:
+    - type: text
+      value: "Kabel"
+      x: 16
+      y: 10
+      size: 60
+```

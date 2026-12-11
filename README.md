@@ -93,7 +93,7 @@ Online label lookup is optional and off by default. When enabled, only the label
 
 - [Documentation index](docs/README.md)
 - [Setup and options](docs/setup.md)
-- [Printers of other brands](docs/third-party-printers.md) (MPT-II, X6h)
+- [Printers of other brands](docs/third-party-printers.md) (MPT-II, X6h, Marklife P15)
 - [Troubleshooting](docs/troubleshooting.md) ([한국어](docs/ko/troubleshooting.md))
 - [Development and tests](CONTRIBUTING.md)
 
