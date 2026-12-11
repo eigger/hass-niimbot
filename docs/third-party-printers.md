@@ -49,3 +49,40 @@ data:
       y: 10
       size: 60
 ```
+
+## GB01 family ("cat printer"): X6h
+
+| Item           | Value                                                   |
+| -------------- | ------------------------------------------------------- |
+| Discovery      | advertised name `X6h*`, `GB01*`, `GB02*`, `GB03*`       |
+| GATT           | service `ae30`: `ae01` write without response, `ae02` notify |
+| Printhead      | 384 px (48 mm, 203 dpi), narrower images are centred    |
+| Density        | 1-3 (heat energy 0x4000 / 0x8000 / 0xC000), default 2   |
+| Label types    | 3 (continuous roll)                                     |
+
+Before the job the driver asks for the status and sends nothing unless the
+printer reports ready (paper, lid, temperature). The rows are packed into
+MTU-sized writes without splitting a command; when the printer asks for a
+pause (`AE 10`) the driver waits for `AE 00`. A second status request at the
+end returns once the printer has worked off its buffer, so the action ends
+when the label is out. Copies are separated by 3 mm of paper; the job ends
+with a 12 mm feed to the tear bar.
+
+Tested: X6h, firmware 3.0.49. On a BlueZ adapter the X6h (dual mode) may
+need `bluetoothctl bearer <address> le` before an LE connection succeeds.
+
+```yaml
+action: niimbot.print
+target:
+  device_id: <X6h device>
+data:
+  width: 384
+  height: 120
+  density: 2
+  payload:
+    - type: text
+      value: "Kabel"
+      x: 10
+      y: 10
+      size: 60
+```

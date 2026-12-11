@@ -36,6 +36,8 @@ from .test_config_flow import _make_discovery_info
     [
         ("MPT-II", [], "escpos"),
         ("mpt-ii", [], "escpos"),
+        ("X6h-0000", [], "gb01"),
+        ("GB02", [], "gb01"),
         ("B1-1234", [NIIMBOT_SERVICE_UUID], None),
         (None, [], None),
     ],

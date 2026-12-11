@@ -12,16 +12,25 @@ from collections.abc import Iterable
 
 from .base import ThirdPartyPrinterDevice
 from .escpos import EscPosLabelPrinter
+from .gb01 import Gb01Printer
 
 FAMILY_NIIMBOT = "niimbot"
 
 DRIVERS: dict[str, type[ThirdPartyPrinterDevice]] = {
     EscPosLabelPrinter.FAMILY: EscPosLabelPrinter,
+    Gb01Printer.FAMILY: Gb01Printer,
 }
 
 # (name prefix, family). Checked before the Niimbot rules: some printers of
 # other brands advertise the Niimbot service UUID as well.
-NAME_PREFIXES: tuple[tuple[str, str], ...] = (("MPT-II", EscPosLabelPrinter.FAMILY),)
+NAME_PREFIXES: tuple[tuple[str, str], ...] = (
+    ("MPT-II", EscPosLabelPrinter.FAMILY),
+    # GB01 family ("cat printers"); only the X6h has been printed on.
+    ("X6h", Gb01Printer.FAMILY),
+    ("GB01", Gb01Printer.FAMILY),
+    ("GB02", Gb01Printer.FAMILY),
+    ("GB03", Gb01Printer.FAMILY),
+)
 
 
 def family_from_advertisement(

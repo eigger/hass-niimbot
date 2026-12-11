@@ -51,6 +51,18 @@
       "local_name": "MPT-II*"
     },
     {
+      "local_name": "X6h*"
+    },
+    {
+      "local_name": "GB01*"
+    },
+    {
+      "local_name": "GB02*"
+    },
+    {
+      "local_name": "GB03*"
+    },
+    {
       "service_uuid": "e7810a71-73ae-499d-8c15-faa9aef0c3f2"
     }
   ],
