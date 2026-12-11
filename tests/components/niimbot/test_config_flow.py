@@ -77,7 +77,10 @@ def test_name_prefixes_stay_in_sync_with_manifest():
             assert local_name.endswith("*"), f"예상치 못한 패턴 형태: {local_name}"
             manifest_prefixes.add(local_name[:-1])
 
-    missing = manifest_prefixes - set(NIIMBOT_NAME_PREFIXES)
+    from custom_components.niimbot.thirdparty import NAME_PREFIXES
+
+    third_party = {prefix for prefix, _family in NAME_PREFIXES}
+    missing = manifest_prefixes - set(NIIMBOT_NAME_PREFIXES) - third_party
     assert not missing, f"config_flow 프리픽스에 누락된 모델: {sorted(missing)}"
 
 

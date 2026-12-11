@@ -116,6 +116,7 @@ class BLEData:
     languagetype: int | None = None
     autoshutdowntime: int | None = None
     devicetype: str = ""
+    manufacturer: str = "Niimbot"
     sensors: dict[str, str | float | None] = dataclasses.field(default_factory=dict)
 
 
@@ -220,6 +221,13 @@ class NiimbotDevice:
             return get_printer_meta_by_id(int(self.ble_data.devicetype), self._ble_name)
         except (TypeError, ValueError):
             return None
+
+    def supports_printer_settings(self) -> bool:
+        """Density/speed/label-type report, auto-shutdown and connection sound.
+
+        Every Niimbot printer has them; drivers for other brands do not.
+        """
+        return True
 
     def supports_label_rfid(self) -> bool:
         meta = self.get_model_meta()

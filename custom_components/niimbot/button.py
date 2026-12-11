@@ -31,9 +31,12 @@ async def async_setup_entry(
     coordinator = entry.runtime_data.coordinator
     device = entry.runtime_data.device
 
-    entities: list[ButtonEntity] = [
-        NiimbotPrinterResetButton(coordinator, coordinator.data, device),
-    ]
+    entities: list[ButtonEntity] = []
+    # Printer reset is a Niimbot command.
+    if device.supports_printer_settings():
+        entities.append(
+            NiimbotPrinterResetButton(coordinator, coordinator.data, device)
+        )
 
     if device.supports_print_test_page():
         entities.append(

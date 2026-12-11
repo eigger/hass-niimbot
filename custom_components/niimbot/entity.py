@@ -19,7 +19,7 @@ def device_info(ble_data: BLEData) -> DeviceInfo:
     fields: dict[str, Any] = {
         "connections": {(CONNECTION_BLUETOOTH, ble_data.address)},
         "name": name,
-        "manufacturer": "Niimbot",
+        "manufacturer": ble_data.manufacturer or "Niimbot",
     }
     # Unknown values are left out so a printer that is off at (re)load never
     # blanks what the registry already learned from an earlier connection.

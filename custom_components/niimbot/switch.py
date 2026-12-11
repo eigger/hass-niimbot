@@ -31,6 +31,8 @@ async def async_setup_entry(
     """Set up Niimbot switch entities."""
     coordinator = entry.runtime_data.coordinator
     device = entry.runtime_data.device
+    if not device.supports_printer_settings():
+        return
     async_add_entities(
         [NiimbotConnectionSoundSwitch(coordinator, coordinator.data, device)]
     )

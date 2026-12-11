@@ -18,6 +18,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 from .cloud import LabelCloudLookup
 from .const import (
     CONF_KEEP_CONNECTION,
+    CONF_PRINTER_FAMILY,
     CONF_USE_CLOUD_LABEL_INFO,
     CONF_USE_SOUND,
     DEFAULT_KEEP_CONNECTION,
@@ -32,6 +33,7 @@ from .entity import async_sync_device_registry
 from .niimprint import BLEData, NiimbotDevice
 from .services import async_setup_services
 from .session_report import build_session_report
+from .thirdparty import driver_for
 from .types import NiimbotConfigEntry
 
 PLATFORMS: list[Platform] = [
@@ -111,7 +113,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: NiimbotConfigEntry) -> b
             "Niimbot printer is not visible during setup; wake it and check Bluetooth connectivity",
         )
 
-    niimbot = NiimbotDevice(
+    driver = driver_for(entry.data.get(CONF_PRINTER_FAMILY))
+    niimbot = (driver or NiimbotDevice)(
         address,
         keep_connection=keep_connection,
         connection_sound_seed=connection_sound_seed,

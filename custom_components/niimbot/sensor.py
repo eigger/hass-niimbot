@@ -240,8 +240,14 @@ async def async_setup_entry(
     entities: list[SensorEntity] = []
     created_keys: set[str] = set()
 
+    # Printers of other brands report no settings, battery or print area;
+    # they keep the error and print-job sensors only.
+    settings = device.supports_printer_settings()
+
     # Core sensors from capability / known keys (not only first-refresh data).
     for key, description in sensors_mapping.items():
+        if not settings and key != "last_error":
+            continue
         if key == "last_error":
             entities.append(
                 NiimbotLastErrorSensor(
@@ -319,6 +325,8 @@ async def async_setup_entry(
         )
 
     async_add_entities(entities)
+    if not settings:
+        return
 
     # Model / RFID capability / Advanced2 sensors may be unknown at setup.
     # Keep listening until entities are created or capabilities settled.

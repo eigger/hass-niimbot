@@ -25,6 +25,7 @@ from homeassistant.helpers.selector import (
 from .const import (
     CONF_ALLOW_AI_PRINTING,
     CONF_KEEP_CONNECTION,
+    CONF_PRINTER_FAMILY,
     CONF_USE_CLOUD_LABEL_INFO,
     DEFAULT_ALLOW_AI_PRINTING,
     DEFAULT_SCAN_INTERVAL,
@@ -33,6 +34,7 @@ from .const import (
     DOMAIN,
     NIIMBOT_SERVICE_UUID,
 )
+from .thirdparty import family_from_advertisement
 
 
 _LOGGER = logging.getLogger(__name__)
@@ -65,6 +67,14 @@ class Discovery:
 
     name: str
     discovery_info: BluetoothServiceInfo
+    # Third-party driver (thirdparty.DRIVERS); None = Niimbot.
+    family: str | None = None
+
+    def entry_data(self, user_input: dict[str, Any]) -> dict[str, Any]:
+        """The options the user chose, plus the driver of a third-party printer."""
+        if self.family is None:
+            return user_input
+        return {**user_input, CONF_PRINTER_FAMILY: self.family}
 
 
 NIIMBOT_NAME_PREFIXES = (
@@ -127,7 +137,10 @@ class NiimbotConfigFlow(ConfigFlow, domain=DOMAIN):
 
         name = _discovery_display_name(discovery_info)
         self.context["title_placeholders"] = {"name": name}
-        self._discovered_device = Discovery(name, discovery_info)
+        family = family_from_advertisement(
+            discovery_info.name, discovery_info.service_uuids
+        )
+        self._discovered_device = Discovery(name, discovery_info, family)
 
         return await self.async_step_bluetooth_confirm()
 
@@ -136,8 +149,10 @@ class NiimbotConfigFlow(ConfigFlow, domain=DOMAIN):
     ) -> ConfigFlowResult:
         """Confirm discovery and configure options."""
         if user_input is not None:
+            assert self._discovered_device is not None
             return self.async_create_entry(
-                title=self.context["title_placeholders"]["name"], data=user_input
+                title=self.context["title_placeholders"]["name"],
+                data=self._discovered_device.entry_data(user_input),
             )
 
         return self.async_show_form(
@@ -162,7 +177,9 @@ class NiimbotConfigFlow(ConfigFlow, domain=DOMAIN):
 
             self._discovered_device = discovery
 
-            return self.async_create_entry(title=discovery.name, data=user_input)
+            return self.async_create_entry(
+                title=discovery.name, data=discovery.entry_data(user_input)
+            )
 
         current_addresses = self._async_current_ids()
         for discovery_info in async_discovered_service_info(self.hass):
@@ -170,13 +187,19 @@ class NiimbotConfigFlow(ConfigFlow, domain=DOMAIN):
             if address in current_addresses or address in self._discovered_devices:
                 continue
 
+            family = family_from_advertisement(
+                discovery_info.name, discovery_info.service_uuids
+            )
             matched = (
-                NIIMBOT_SERVICE_UUID in discovery_info.service_uuids
+                family is not None
+                or NIIMBOT_SERVICE_UUID in discovery_info.service_uuids
                 or _name_looks_like_niimbot(discovery_info.name, address)
             )
             if matched:
                 name = _discovery_display_name(discovery_info)
-                self._discovered_devices[address] = Discovery(name, discovery_info)
+                self._discovered_devices[address] = Discovery(
+                    name, discovery_info, family
+                )
 
         if not self._discovered_devices:
             return self.async_abort(reason="no_devices_found")

@@ -7,6 +7,7 @@
 - [Entities](entities.md) — sensors, controls and model-dependent entities
 - [Label sizing](label-sizing.md) - verified model examples, DPI and rotation
 - [Device reference](devices.md) — printer models, print widths, density and label types
+- [Printers of other brands](third-party-printers.md) — ESC/POS (MPT-II) through the same actions
 - [Troubleshooting](troubleshooting.md) ([한국어](ko/troubleshooting.md)) — BLE session and printer errors
 - [Examples](../examples/README.md) — ready-to-use action and automation files
 
