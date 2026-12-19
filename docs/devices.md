@@ -107,6 +107,8 @@ Print width is given in millimetres, but the real per-row pixel limit is `printh
 | 52993 | B3 | B3 | 203 | 75 | 200 | 1-5 (default 3) | none | 1 Gap, 2 Black, 3 Continuous, 5 Transparent | calibration |
 | 53250 | T2S | T2 | 203 | 107 | 280 | 1-20 (default 15) | none | 1 Gap, 2 Black | - |
 
+For B21-C2B, only model ID **771** with hardware 39.01 / firmware 39.06 has been physically verified. It uses the Realtek `e0ff` service, `ffe1` data characteristic and the B21_V1 print task; that path currently accepts one copy per job. ID 775 remains on the generic V4 path and has not been physically verified, as have other B21-C2B firmware revisions.
+
 ## Models missing from `model.py`
 
 *All model codes from the vendor capability table (including S6 variants 257, 258, 259 and the 14 missing model IDs) have been added to `modelsLibrary` in `niimprint/model.py` as of Task T3.*
