@@ -59,6 +59,9 @@ BLE_COALESCED_WRITE_DELAY = 0.012
 
 SERVICE_UUID = "e7810a71-73ae-499d-8c15-faa9aef0c3f2"
 CHARACTERISTIC_UUID = "bef8d6c9-9c21-4c9e-b632-bd58c1009f9f"
+# B21_C2B printers with Realtek BLE expose their Niimbot data channel here.
+REALTEK_SERVICE_UUID = "0000e0ff-3c17-d293-8e48-14fe2e4da212"
+REALTEK_DATA_UUID = "0000ffe1-0000-1000-8000-00805f9b34fb"
 
 # niimblue: models where lidClosed state is inverted
 INVERTED_LID_MODELS = [
@@ -345,15 +348,50 @@ class BLETransport(BaseTransport):
         self._pending = bytearray()
         self._pending_uuid: str | None = None
         self._coalesce: int | None = None
+        self._write_uuid = CHARACTERISTIC_UUID
+        self._notify_uuid = CHARACTERISTIC_UUID
+        self._service_uuid = SERVICE_UUID
+        self._alternate_profile = False
         self._notifications = Notifications(
-            client, CHARACTERISTIC_UUID, settle=0.5, recover=True
+            client, self._notify_uuid, settle=0.5, recover=True
         )
+
+    def _select_profile(self) -> None:
+        """Use the B21_C2B Realtek channel only when the standard channel is absent."""
+        try:
+            services = self._client.services
+            if services.get_characteristic(CHARACTERISTIC_UUID) is not None:
+                return
+            characteristic = services.get_characteristic(REALTEK_DATA_UUID)
+            if characteristic is None:
+                return
+            properties = set(characteristic.properties)
+            if (
+                characteristic.service_uuid.lower() == REALTEK_SERVICE_UUID
+                and "notify" in properties
+                and ({"write", "write-without-response"} & properties)
+            ):
+                self._write_uuid = REALTEK_DATA_UUID
+                self._notify_uuid = REALTEK_DATA_UUID
+                self._service_uuid = REALTEK_SERVICE_UUID
+                self._alternate_profile = True
+                self._notifications = Notifications(
+                    self._client, self._notify_uuid, settle=0.5, recover=True
+                )
+                _LOGGER.info(
+                    "Selected B21_C2B BLE data channel %s/%s",
+                    self._service_uuid,
+                    self._notify_uuid,
+                )
+        except (AttributeError, BleakError):
+            # Discovery may not be ready; the standard profile handles its retry.
+            pass
 
     async def read(self, length: int, timeout: float = 30.0) -> bytes:
         return await self.read_notify(timeout)
 
     async def write(self, data: bytes, response=True):
-        return await self.write_ble(CHARACTERISTIC_UUID, data, response)
+        return await self.write_ble(self._write_uuid, data, response)
 
     async def read_notify(self, timeout: float) -> bytes:
         """Every notification received so far, waiting up to ``timeout`` for the first.
@@ -378,9 +416,7 @@ class BLETransport(BaseTransport):
     def _reported_write_size(self) -> int | None:
         """The printer characteristic's ``max_write_without_response_size``."""
         try:
-            characteristic = self._client.services.get_characteristic(
-                CHARACTERISTIC_UUID
-            )
+            characteristic = self._client.services.get_characteristic(self._write_uuid)
             size = getattr(characteristic, "max_write_without_response_size", None)
         except (AttributeError, BleakError):
             return None  # services not discovered yet, or not exposed
@@ -521,9 +557,10 @@ class BLETransport(BaseTransport):
         # The characteristic's own service, so a model that keeps it under
         # another service than SERVICE_UUID is not refused; bleak resolves the
         # UUID across services when it subscribes and writes.
-        service_uuid = SERVICE_UUID
+        self._select_profile()
+        service_uuid = self._service_uuid
         try:
-            found = self._client.services.get_characteristic(CHARACTERISTIC_UUID)
+            found = self._client.services.get_characteristic(self._notify_uuid)
             if found is not None:
                 service_uuid = found.service_uuid
         except BleakError:
@@ -532,7 +569,7 @@ class BLETransport(BaseTransport):
             characteristic_or_raise(
                 self._client,
                 service_uuid,
-                CHARACTERISTIC_UUID,
+                self._notify_uuid,
                 properties=("notify",),
                 label="printer",
             )
@@ -590,6 +627,7 @@ class PrinterClient:
         density: int,
         label_type: int | None = None,
         copies: int = 1,
+        model_id: int | None = None,
     ):
         self._last_page_index = 0
         self.cancel_requested = False
@@ -634,6 +672,10 @@ class PrinterClient:
                 check_line=model in CHECK_LINE_MODELS,
             )
             generation = meta.get("generation") if meta else None
+
+            # B21_C2B uses the legacy B21_V1 task despite V4 model metadata.
+            if model == PrinterModel.B21_C2B and model_id == 771:
+                return await self.print_image_b21_v1(**kwargs)
 
             if generation is None:
                 status_data = await self.get_printer_status_data()
@@ -737,6 +779,45 @@ class PrinterClient:
         self._require_print_ack(await self.end_page_print(), "page end")
         await self.wait_print_complete(copies=copies)
         self._require_print_ack(await self.end_print(), "print end")
+
+    async def print_image_b21_v1(
+        self,
+        image: Image.Image,
+        density: int,
+        printhead_pixels: int | None = None,
+        label_type: int = 1,
+        density_min: int = 1,
+        density_max: int = 5,
+        copies: int = 1,
+        check_line: bool = False,
+    ):
+        """The B21_C2B task: B21_V1, not the generic B1/V4 sequence."""
+        if copies != 1:
+            raise ValueError("B21_C2B B21_V1 currently supports one copy per print job")
+        _LOGGER.debug("print_image_b21_v1")
+        self._require_print_ack(
+            await self.set_label_density(density, density_min, density_max),
+            "label density",
+        )
+        self._require_print_ack(await self.set_label_type(label_type), "label type")
+        self._require_print_ack(await self.start_print(), "print start")
+        self._require_print_ack(await self.start_page_print(), "page start")
+        self._require_print_ack(
+            await self.set_page_size_v2(image.height, image.width), "page size"
+        )
+        await self.set_image(
+            image,
+            printhead_pixels=printhead_pixels,
+            check_line=check_line,
+        )
+        self._require_print_ack(await self.end_page_print(), "page end")
+        # This model signals completion with repeated END_PRINT acknowledgements,
+        # rather than the generic print-status poll.
+        start_time = time.monotonic()
+        while not await self.end_print():
+            if time.monotonic() - start_time > 30:
+                raise RuntimeError("B21_V1 print did not finish within 30 seconds")
+            await sleep(0.5)
 
     async def print_image_v4(
         self,

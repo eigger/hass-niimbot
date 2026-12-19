@@ -4,6 +4,7 @@ import asyncio
 import struct
 
 from PIL import Image
+import pytest
 
 from custom_components.niimbot.niimprint.model import (
     PrinterModel,
@@ -159,6 +160,83 @@ def test_print_sequence_v4():
         assert RequestCodeEnum.START_PRINT in sent_types
         # V4 does NOT send ALLOW_PRINT_CLEAR (0x20)
         assert RequestCodeEnum.ALLOW_PRINT_CLEAR not in sent_types
+
+    run(_test())
+
+
+def test_print_sequence_b21_c2b_uses_b21_v1_and_retries_end_ack():
+    async def _test():
+        responses = [
+            NiimbotPacket(49, b"\x01"),  # SET_LABEL_DENSITY
+            NiimbotPacket(51, b"\x01"),  # SET_LABEL_TYPE
+            NiimbotPacket(2, b"\x01"),  # one-byte START_PRINT (B21_V1)
+            NiimbotPacket(4, b"\x01"),  # START_PAGE_PRINT
+            NiimbotPacket(20, b"\x01"),  # SET_DIMENSION
+            NiimbotPacket(132, b"\x01"),  # PRINT_BITMAP_ROW_INDEXED
+            NiimbotPacket(228, b"\x01"),  # END_PAGE_PRINT
+            NiimbotPacket(244, b"\x00"),  # END_PRINT still in progress
+            NiimbotPacket(244, b"\x01"),  # END_PRINT complete
+        ]
+        transport = FakeTransport(responses)
+        client = PrinterClient(transport=transport)
+        image = Image.new("1", (96, 10))
+
+        await client.print_image(PrinterModel.B21_C2B, image, density=3, model_id=771)
+
+        packets = transport.written_packets
+        start = next(p for p in packets if p.type == RequestCodeEnum.START_PRINT)
+        dimensions = next(p for p in packets if p.type == RequestCodeEnum.SET_DIMENSION)
+        assert start.data == b"\x01"
+        assert struct.unpack(">HH", dimensions.data) == (image.height, image.width)
+        assert [p.type for p in packets].count(RequestCodeEnum.END_PRINT) == 2
+        assert RequestCodeEnum.GET_PRINT_STATUS not in [p.type for p in packets]
+
+    run(_test())
+
+
+def test_print_sequence_b21_c2b_rejects_multiple_copies():
+    async def _test():
+        transport = FakeTransport()
+        client = PrinterClient(transport=transport)
+        with pytest.raises(ValueError, match="supports one copy"):
+            await client.print_image(
+                PrinterModel.B21_C2B,
+                Image.new("1", (96, 10)),
+                density=3,
+                copies=2,
+                model_id=771,
+            )
+        assert transport.written == []
+
+    run(_test())
+
+
+def test_b21_c2b_id_775_keeps_the_generic_v4_sequence():
+    async def _test():
+        responses = [
+            NiimbotPacket(49, b"\x01"),  # SET_LABEL_DENSITY
+            NiimbotPacket(51, b"\x01"),  # SET_LABEL_TYPE
+            NiimbotPacket(2, b"\x01"),  # seven-byte START_PRINT (V4)
+            NiimbotPacket(4, b"\x01"),  # START_PAGE_PRINT
+            NiimbotPacket(20, b"\x01"),  # SET_DIMENSION
+            NiimbotPacket(132, b"\x01"),  # PRINT_BITMAP_ROW_INDEXED
+            NiimbotPacket(228, b"\x01"),  # END_PAGE_PRINT
+            NiimbotPacket(PAGE_INDEX_CMD, struct.pack(">H", 1)),
+            NiimbotPacket(244, b"\x01"),  # END_PRINT
+        ]
+        transport = FakeTransport(responses)
+        client = PrinterClient(transport=transport)
+        await client.print_image(
+            PrinterModel.B21_C2B,
+            Image.new("1", (96, 10)),
+            density=3,
+            model_id=775,
+        )
+
+        packets = transport.written_packets
+        start = next(p for p in packets if p.type == RequestCodeEnum.START_PRINT)
+        assert len(start.data) == 7
+        assert RequestCodeEnum.SET_QUANTITY not in [p.type for p in packets]
 
     run(_test())
 

@@ -22,6 +22,8 @@ from custom_components.niimbot.niimprint.model import (
 from custom_components.niimbot.niimprint.packet import NiimbotPacket
 from custom_components.niimbot.niimprint.printer import (
     CHARACTERISTIC_UUID,
+    REALTEK_DATA_UUID,
+    REALTEK_SERVICE_UUID,
     CHECK_LINE_INTERVAL,
     PAGE_INDEX_CMD,
     PRINTER_CHECK_LINE_RESP,
@@ -703,6 +705,52 @@ def _transport_reporting(size, mtu=None):
         max_write_without_response_size=size
     )
     return client, BLETransport(client)
+
+
+async def test_b21_c2b_selects_realtek_ffe1_when_standard_gatt_is_absent():
+    client = FakeClient()
+    characteristic = SimpleNamespace(
+        service_uuid=REALTEK_SERVICE_UUID,
+        properties={"notify", "write"},
+        max_write_without_response_size=20,
+    )
+    client.services.get_characteristic = lambda uuid: (
+        characteristic if uuid == REALTEK_DATA_UUID else None
+    )
+    transport = BLETransport(client)
+
+    transport._select_profile()
+    await transport.write(b"command", response=True)
+
+    assert transport._alternate_profile is True
+    assert transport._service_uuid == REALTEK_SERVICE_UUID
+    assert transport._write_uuid == REALTEK_DATA_UUID
+    assert transport._notify_uuid == REALTEK_DATA_UUID
+    assert client.writes[-1] == (REALTEK_DATA_UUID, b"command", True)
+
+
+async def test_standard_gatt_profile_takes_precedence_over_realtek_fallback():
+    client = FakeClient()
+    standard = SimpleNamespace(
+        service_uuid="00000000-0000-0000-0000-000000000001",
+        properties={"notify", "write"},
+    )
+    realtek = SimpleNamespace(
+        service_uuid=REALTEK_SERVICE_UUID,
+        properties={"notify", "write"},
+    )
+    characteristics = {
+        CHARACTERISTIC_UUID: standard,
+        REALTEK_DATA_UUID: realtek,
+    }
+    client.services.get_characteristic = lambda uuid: characteristics.get(uuid)
+    transport = BLETransport(client)
+
+    transport._select_profile()
+
+    assert transport._alternate_profile is False
+    assert transport._write_uuid == CHARACTERISTIC_UUID
+    assert transport._notify_uuid == CHARACTERISTIC_UUID
 
 
 async def _written_sizes(client, transport, rows=10):

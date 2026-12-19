@@ -158,6 +158,19 @@ Sending `SetPageSize` before the page has been started returns `0xDB`.
 Getting the order wrong does not always produce an error. The common failure is the printer feeding a
 label in and back out without imaging it, with the page counter not advancing.
 
+### B21_V1 task
+
+Model ID 771 of the B21-C2B uses this sequence despite its V4 metadata. It has been verified only
+with hardware 39.01 / firmware 39.06; model ID 775 and other revisions remain unverified. It sends a
+one-byte `PrintStart`, uses the four-byte `SetPageSize` form, and repeats `PrintEnd` until the printer
+acknowledges completion. It does not poll print status and currently accepts one copy per job.
+
+```
+SetDensity → SetLabelType → PrintStart(1b)
+→ PageStart → SetPageSize(4b: rows, cols) → rows…
+→ PageEnd → repeat PrintEnd until acknowledged
+```
+
 ### Old D11 generation
 
 Models: D11, D11S.

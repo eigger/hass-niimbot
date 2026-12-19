@@ -460,6 +460,11 @@ class NiimbotDevice:
         )
         try:
             await self._timed("subscribe", self._printer.start_notify())
+            if getattr(
+                getattr(self._printer, "_transport", None), "_alternate_profile", False
+            ):
+                # The B21_C2B data channel needs Connect before info/status reads.
+                await self._printer.connect_negotiate()
         except BaseException:
             self._printer = None
             raise
@@ -1024,12 +1029,17 @@ class NiimbotDevice:
                                     self.model,
                                 )
                         with trace.timed(stages.TRANSFER):
+                            try:
+                                model_id = int(self.ble_data.devicetype)
+                            except (TypeError, ValueError):
+                                model_id = None
                             result = await printer.print_image(
                                 printer_model,
                                 image,
                                 density,
                                 label_type=label_type,
                                 copies=copies,
+                                model_id=model_id,
                             )
                     except Exception as err:
                         self._record_error(err)

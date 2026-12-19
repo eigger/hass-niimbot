@@ -43,4 +43,4 @@ To size prints automatically, enable **Fetch Label Info Online**, wait for **Clo
 
 ## Supported printers
 
-See the [device reference](devices.md) for the complete model list, print widths and density ranges. B1, B1 Pro, B2 Pro, B21 Pro and D110 have been verified; other Bluetooth models may work.
+See the [device reference](devices.md) for the complete model list, print widths and density ranges. B1, B1 Pro, B2 Pro, B21 Pro, D110, and B21-C2B model ID 771 (HW 39.01/FW 39.06) have been verified. Other IDs and firmware revisions may behave differently.

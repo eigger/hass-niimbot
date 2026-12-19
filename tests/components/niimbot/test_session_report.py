@@ -278,7 +278,9 @@ def test_fresh_connect_uses_ble_session():
     run(_test())
 
 
-def _ensure_with_mtu_probe(*, reused: bool, acquire_error=None) -> list[str]:
+def _ensure_with_mtu_probe(
+    *, reused: bool, acquire_error=None, alternate_profile: bool = False
+) -> list[str]:
     """Run ``_ensure_printer`` and return the order of MTU and subscribe calls."""
     calls: list[str] = []
 
@@ -306,8 +308,16 @@ def _ensure_with_mtu_probe(*, reused: bool, acquire_error=None) -> list[str]:
         class _Held:
             heartbeat_payload = None
 
+            def __init__(self):
+                self._transport = type(
+                    "_Transport", (), {"_alternate_profile": alternate_profile}
+                )()
+
             async def start_notify(self):
                 calls.append("subscribe")
+
+            async def connect_negotiate(self):
+                calls.append("connect")
 
         if reused:
             device.client = client  # type: ignore[assignment]
@@ -335,6 +345,14 @@ def test_a_new_link_acquires_the_mtu_before_subscribing():
 def test_a_failing_mtu_acquire_does_not_stop_the_connect():
     calls = _ensure_with_mtu_probe(reused=False, acquire_error=OSError("dbus"))
     assert calls == ["acquire", "subscribe"]
+
+
+def test_realtek_profile_negotiates_after_subscription():
+    assert _ensure_with_mtu_probe(reused=False, alternate_profile=True) == [
+        "acquire",
+        "subscribe",
+        "connect",
+    ]
 
 
 def test_a_cancelled_acquire_leaves_no_stale_printer_for_the_next_call():
