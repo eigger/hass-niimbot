@@ -251,6 +251,7 @@ def test_fresh_connect_uses_ble_session():
 
         class _Held:
             heartbeat_payload = None
+            needs_connect_handshake = False
 
             async def start_notify(self):
                 return None
@@ -308,10 +309,7 @@ def _ensure_with_mtu_probe(
         class _Held:
             heartbeat_payload = None
 
-            def __init__(self):
-                self._transport = type(
-                    "_Transport", (), {"_alternate_profile": alternate_profile}
-                )()
+            needs_connect_handshake = alternate_profile
 
             async def start_notify(self):
                 calls.append("subscribe")
@@ -376,6 +374,7 @@ def test_a_cancelled_acquire_leaves_no_stale_printer_for_the_next_call():
 
         class _Held:
             heartbeat_payload = None
+            needs_connect_handshake = False
 
             async def start_notify(self):
                 return None

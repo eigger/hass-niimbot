@@ -460,9 +460,7 @@ class NiimbotDevice:
         )
         try:
             await self._timed("subscribe", self._printer.start_notify())
-            if getattr(
-                getattr(self._printer, "_transport", None), "_alternate_profile", False
-            ):
+            if self._printer.needs_connect_handshake:
                 # The B21_C2B data channel needs Connect before info/status reads.
                 await self._printer.connect_negotiate()
         except BaseException:
@@ -974,23 +972,29 @@ class NiimbotDevice:
                     trace.note(copies=copies, density=density)
                     try:
                         with trace.timed("prepare"):
-                            if not self.model:
+                            # The model id picks the print sequence, so it is read
+                            # even when the model name is already known.
+                            if not self.ble_data.devicetype:
                                 device_type = await printer.get_info(
                                     InfoEnum.DEVICETYPE
                                 )
                                 if device_type is not None:
-                                    meta = get_printer_meta_by_id(
-                                        int(device_type),
-                                        self._ble_name,
-                                    )
-                                    self.model = (
-                                        meta["model"].name if meta else str(device_type)
-                                    )
-                                    self.ble_data.model = self.model
                                     self.ble_data.devicetype = device_type
-                                    _LOGGER.debug(
-                                        "Resolved model during print: %s", self.model
-                                    )
+                                    if not self.model:
+                                        meta = get_printer_meta_by_id(
+                                            int(device_type),
+                                            self._ble_name,
+                                        )
+                                        self.model = (
+                                            meta["model"].name
+                                            if meta
+                                            else str(device_type)
+                                        )
+                                        self.ble_data.model = self.model
+                                        _LOGGER.debug(
+                                            "Resolved model during print: %s",
+                                            self.model,
+                                        )
 
                             meta = self.get_model_meta()
                             # Fallback validation for callers that bypass the service

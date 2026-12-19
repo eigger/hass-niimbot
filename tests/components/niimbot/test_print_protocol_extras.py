@@ -707,16 +707,31 @@ def _transport_reporting(size, mtu=None):
     return client, BLETransport(client)
 
 
-async def test_b21_c2b_selects_realtek_ffe1_when_standard_gatt_is_absent():
+def _realtek_client(*, duplicate_ffe1=False):
+    """A link exposing only the Realtek channel (and optionally a second ffe1)."""
     client = FakeClient()
-    characteristic = SimpleNamespace(
-        service_uuid=REALTEK_SERVICE_UUID,
-        properties={"notify", "write"},
-        max_write_without_response_size=20,
+
+    def get_characteristic(uuid):
+        if duplicate_ffe1 and uuid == REALTEK_DATA_UUID:
+            raise BleakError("characteristic UUID is ambiguous")
+        return None
+
+    client.services.get_characteristic = get_characteristic
+    characteristic = client.add_characteristic(
+        REALTEK_SERVICE_UUID, REALTEK_DATA_UUID, properties=("notify", "write")
     )
-    client.services.get_characteristic = lambda uuid: (
-        characteristic if uuid == REALTEK_DATA_UUID else None
-    )
+    characteristic.service_uuid = REALTEK_SERVICE_UUID
+    if duplicate_ffe1:
+        client.add_characteristic(
+            "0000ffe0-0000-1000-8000-00805f9b34fb",
+            REALTEK_DATA_UUID,
+            properties=("notify", "write"),
+        )
+    return client, characteristic
+
+
+async def test_b21_c2b_selects_realtek_ffe1_when_standard_gatt_is_absent():
+    client, characteristic = _realtek_client()
     transport = BLETransport(client)
 
     transport._select_profile()
@@ -724,9 +739,58 @@ async def test_b21_c2b_selects_realtek_ffe1_when_standard_gatt_is_absent():
 
     assert transport._alternate_profile is True
     assert transport._service_uuid == REALTEK_SERVICE_UUID
-    assert transport._write_uuid == REALTEK_DATA_UUID
-    assert transport._notify_uuid == REALTEK_DATA_UUID
-    assert client.writes[-1] == (REALTEK_DATA_UUID, b"command", True)
+    assert transport._write_uuid is characteristic
+    assert transport._notify_uuid is characteristic
+    assert client.writes[-1] == (characteristic, b"command", True)
+
+
+async def test_realtek_profile_is_selected_despite_a_duplicate_ffe1():
+    client, characteristic = _realtek_client(duplicate_ffe1=True)
+    transport = BLETransport(client)
+
+    await transport.start_notify(CHARACTERISTIC_UUID)
+    await transport.write(b"command", response=True)
+
+    assert transport._alternate_profile is True
+    assert characteristic in client.subscribed
+    assert client.writes[-1] == (characteristic, b"command", True)
+
+
+async def test_profile_is_reselected_once_services_are_discovered(monkeypatch):
+    monkeypatch.setattr("custom_components.niimbot.niimprint.printer.sleep", _no_sleep)
+    client, characteristic = _realtek_client()
+    real_services = client.services
+    refreshed = []
+
+    class _LateDiscovery(type(client)):
+        discovered = False
+
+        @property
+        def services(self):
+            if not self.discovered:
+                raise BleakError("Service Discovery has not been performed yet")
+            return real_services
+
+        @services.setter
+        def services(self, _value):
+            pass
+
+        async def get_services(self):
+            refreshed.append(True)
+            self.discovered = True
+
+    client.__class__ = _LateDiscovery
+    transport = BLETransport(client)
+
+    await transport.start_notify(CHARACTERISTIC_UUID)
+
+    assert refreshed == [True]
+    assert transport._alternate_profile is True
+    assert characteristic in client.subscribed
+
+
+async def _no_sleep(_delay):
+    return None
 
 
 async def test_standard_gatt_profile_takes_precedence_over_realtek_fallback():

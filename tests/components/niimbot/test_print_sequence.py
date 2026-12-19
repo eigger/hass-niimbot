@@ -441,3 +441,40 @@ def test_connect_answered_with_error_packet_falls_back_to_old_d11():
     assert _page_size(transport) == (10, 0)
     probe = PrinterClient(transport=FakeTransport([NiimbotPacket(0xDB, b"\x01")]))
     assert run(probe.connect_negotiate()) is None
+
+
+def test_b21_c2b_end_print_retry_honours_cancellation():
+    async def _test():
+        responses = [
+            NiimbotPacket(49, b"\x01"),  # SET_LABEL_DENSITY
+            NiimbotPacket(51, b"\x01"),  # SET_LABEL_TYPE
+            NiimbotPacket(2, b"\x01"),  # START_PRINT
+            NiimbotPacket(4, b"\x01"),  # START_PAGE_PRINT
+            NiimbotPacket(20, b"\x01"),  # SET_DIMENSION
+            NiimbotPacket(132, b"\x01"),  # PRINT_BITMAP_ROW_INDEXED
+            NiimbotPacket(228, b"\x01"),  # END_PAGE_PRINT
+            NiimbotPacket(244, b"\x00"),  # END_PRINT still in progress
+            NiimbotPacket(208, b"\x01"),  # CANCEL_PRINT acknowledgement
+        ]
+        transport = FakeTransport(responses)
+        client = PrinterClient(transport=transport)
+        original = client.end_print
+
+        async def end_print_then_cancel():
+            result = await original()
+            client.cancel_requested = True
+            return result
+
+        client.end_print = end_print_then_cancel  # type: ignore[method-assign]
+
+        result = await client.print_image(
+            PrinterModel.B21_C2B, Image.new("1", (96, 10)), density=3, model_id=771
+        )
+
+        assert result == {"status": "cancelled"}
+        assert client.cancel_requested is False
+        types = [p.type for p in transport.written_packets]
+        assert types.count(RequestCodeEnum.END_PRINT) == 1
+        assert RequestCodeEnum.CANCEL_PRINT in types
+
+    run(_test())

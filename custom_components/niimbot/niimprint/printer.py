@@ -10,6 +10,7 @@ from collections.abc import Callable
 from typing import Any, TypeVar
 
 from bleak import BleakClient, BleakError
+from bleak.backends.characteristic import BleakGATTCharacteristic
 from blesession import (
     WRITE_TIMEOUT_S,
     DeviceError,
@@ -62,6 +63,9 @@ CHARACTERISTIC_UUID = "bef8d6c9-9c21-4c9e-b632-bd58c1009f9f"
 # B21_C2B printers with Realtek BLE expose their Niimbot data channel here.
 REALTEK_SERVICE_UUID = "0000e0ff-3c17-d293-8e48-14fe2e4da212"
 REALTEK_DATA_UUID = "0000ffe1-0000-1000-8000-00805f9b34fb"
+# Attempts to select the data channel while GATT discovery may still be running.
+PROFILE_DISCOVERY_ATTEMPTS = 3
+PROFILE_DISCOVERY_TIMEOUT_S = 5.0
 
 # niimblue: models where lidClosed state is inverted
 INVERTED_LID_MODELS = [
@@ -333,6 +337,10 @@ async def acquire_mtu(client: BleakClient, timeout: float = 10.0) -> None:
         _LOGGER.debug("Could not acquire the MTU (%s): %r", type(err).__name__, err)
 
 
+# A characteristic UUID, or the bleak characteristic itself when the UUID is ambiguous.
+_GattTarget = str | BleakGATTCharacteristic
+
+
 class BLETransport(BaseTransport):
     """The printer link, on blesession's notification queue and guarded write.
 
@@ -346,46 +354,75 @@ class BLETransport(BaseTransport):
         self._client = client
         self._write_timeout = write_timeout
         self._pending = bytearray()
-        self._pending_uuid: str | None = None
+        self._pending_uuid: _GattTarget | None = None
         self._coalesce: int | None = None
-        self._write_uuid = CHARACTERISTIC_UUID
-        self._notify_uuid = CHARACTERISTIC_UUID
+        self._write_uuid: _GattTarget = CHARACTERISTIC_UUID
+        self._notify_uuid: _GattTarget = CHARACTERISTIC_UUID
         self._service_uuid = SERVICE_UUID
         self._alternate_profile = False
         self._notifications = Notifications(
             client, self._notify_uuid, settle=0.5, recover=True
         )
 
-    def _select_profile(self) -> None:
-        """Use the B21_C2B Realtek channel only when the standard channel is absent."""
+    def _select_profile(self) -> bool:
+        """Use the B21_C2B Realtek channel only when the standard channel is absent.
+
+        False when the GATT services were not available yet, so the caller can
+        refresh them and select again.
+        """
         try:
             services = self._client.services
-            if services.get_characteristic(CHARACTERISTIC_UUID) is not None:
-                return
-            characteristic = services.get_characteristic(REALTEK_DATA_UUID)
+            try:
+                standard = services.get_characteristic(CHARACTERISTIC_UUID)
+            except BleakError:
+                return True  # present under more than one service: standard
+            if standard is not None:
+                return True
+            # Look under the Realtek service: ffe1 is a generic UUID that other
+            # services may carry too, which makes a lookup by UUID ambiguous.
+            service = services.get_service(REALTEK_SERVICE_UUID)
+            characteristic = (
+                service.get_characteristic(REALTEK_DATA_UUID) if service else None
+            )
             if characteristic is None:
-                return
+                return True
             properties = set(characteristic.properties)
-            if (
-                characteristic.service_uuid.lower() == REALTEK_SERVICE_UUID
-                and "notify" in properties
-                and ({"write", "write-without-response"} & properties)
+            if "notify" in properties and (
+                {"write", "write-without-response"} & properties
             ):
-                self._write_uuid = REALTEK_DATA_UUID
-                self._notify_uuid = REALTEK_DATA_UUID
+                # The characteristic object, not its UUID, addresses reads and writes.
+                self._write_uuid = characteristic
+                self._notify_uuid = characteristic
                 self._service_uuid = REALTEK_SERVICE_UUID
                 self._alternate_profile = True
                 self._notifications = Notifications(
-                    self._client, self._notify_uuid, settle=0.5, recover=True
+                    self._client, characteristic, settle=0.5, recover=True
                 )
                 _LOGGER.info(
                     "Selected B21_C2B BLE data channel %s/%s",
-                    self._service_uuid,
-                    self._notify_uuid,
+                    REALTEK_SERVICE_UUID,
+                    REALTEK_DATA_UUID,
                 )
+            return True
         except (AttributeError, BleakError):
-            # Discovery may not be ready; the standard profile handles its retry.
-            pass
+            return False
+
+    async def _select_profile_when_discovered(self) -> None:
+        """``_select_profile``, refreshing GATT discovery between a few attempts."""
+        for attempt in range(1, PROFILE_DISCOVERY_ATTEMPTS + 1):
+            if self._select_profile():
+                return
+            if attempt == PROFILE_DISCOVERY_ATTEMPTS:
+                break
+            get_services = getattr(self._client, "get_services", None)
+            if callable(get_services):
+                try:
+                    async with asyncio.timeout(PROFILE_DISCOVERY_TIMEOUT_S):
+                        await get_services()
+                except Exception as err:  # noqa: BLE001 - best effort
+                    _LOGGER.debug("get_services refresh failed (ignored): %s", err)
+            await sleep(0.25 * attempt)
+        # Still undiscovered: the standard profile and its retry take over.
 
     async def read(self, length: int, timeout: float = 30.0) -> bytes:
         return await self.read_notify(timeout)
@@ -416,7 +453,11 @@ class BLETransport(BaseTransport):
     def _reported_write_size(self) -> int | None:
         """The printer characteristic's ``max_write_without_response_size``."""
         try:
-            characteristic = self._client.services.get_characteristic(self._write_uuid)
+            characteristic = self._write_uuid
+            if isinstance(characteristic, str):
+                characteristic = self._client.services.get_characteristic(
+                    characteristic
+                )
             size = getattr(characteristic, "max_write_without_response_size", None)
         except (AttributeError, BleakError):
             return None  # services not discovered yet, or not exposed
@@ -484,7 +525,7 @@ class BLETransport(BaseTransport):
                 self._coalesce = min(size, BLE_COALESCE_MAX)
         return self._coalesce
 
-    async def _paced_write(self, uuid: str, chunk: bytes) -> None:
+    async def _paced_write(self, uuid: _GattTarget, chunk: bytes) -> None:
         await guarded_write(
             self._client,
             uuid,
@@ -495,7 +536,7 @@ class BLETransport(BaseTransport):
         )
         await sleep(BLE_COALESCED_WRITE_DELAY)
 
-    async def write_ble(self, uuid: str, data: bytes, response: bool):
+    async def write_ble(self, uuid: _GattTarget, data: bytes, response: bool):
         """Write a command or paced image-data chunks to the BLE characteristic.
 
         Row packets go without response. When the link reports a write size larger
@@ -557,19 +598,25 @@ class BLETransport(BaseTransport):
         # The characteristic's own service, so a model that keeps it under
         # another service than SERVICE_UUID is not refused; bleak resolves the
         # UUID across services when it subscribes and writes.
-        self._select_profile()
-        service_uuid = self._service_uuid
-        try:
-            found = self._client.services.get_characteristic(self._notify_uuid)
-            if found is not None:
-                service_uuid = found.service_uuid
-        except BleakError:
-            pass  # not discovered yet (or ambiguous): the check below decides
+        await self._select_profile_when_discovered()
+        notify_target = self._notify_uuid
+        if isinstance(notify_target, str):
+            char_uuid = notify_target
+            service_uuid = self._service_uuid
+            try:
+                found = self._client.services.get_characteristic(notify_target)
+                if found is not None:
+                    service_uuid = found.service_uuid
+            except BleakError:
+                pass  # not discovered yet (or ambiguous): the check below decides
+        else:
+            char_uuid = REALTEK_DATA_UUID
+            service_uuid = notify_target.service_uuid
         try:
             characteristic_or_raise(
                 self._client,
                 service_uuid,
-                self._notify_uuid,
+                char_uuid,
                 properties=("notify",),
                 label="printer",
             )
@@ -609,6 +656,11 @@ class PrinterClient:
     @property
     def heartbeat_payload(self) -> bytes | None:
         return self._heartbeat_payload
+
+    @property
+    def needs_connect_handshake(self) -> bool:
+        """True on the B21_C2B Realtek channel, which needs Connect before reads."""
+        return bool(getattr(self._transport, "_alternate_profile", False))
 
     def link_facts(self) -> dict[str, float]:
         """What the link negotiated, for the session report."""
@@ -815,6 +867,7 @@ class PrinterClient:
         # rather than the generic print-status poll.
         start_time = time.monotonic()
         while not await self.end_print():
+            await self._check_print_cancelled()
             if time.monotonic() - start_time > 30:
                 raise RuntimeError("B21_V1 print did not finish within 30 seconds")
             await sleep(0.5)
