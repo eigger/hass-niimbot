@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 from bleak import BleakError
 from blesession.testing import FakeClient
+from habluetooth import BaseHaRemoteScanner, BaseHaScanner
 from PIL import Image
 import pytest
 
@@ -884,6 +885,7 @@ async def test_link_facts_report_mtu_and_write_sizes():
         "write_size": 140,
         "chunk_size": 140,
         "chunk_gap_s": printer_module.BLE_COALESCED_WRITE_DELAY,
+        "write_with_response": False,
     }
 
 
@@ -894,10 +896,12 @@ async def test_link_facts_show_the_20_byte_path_and_skip_unknowns():
         "write_size": 20,
         "chunk_size": 20,
         "chunk_gap_s": gap,
+        "write_with_response": False,
     }
     assert BLETransport(MagicMock()).link_facts() == {
         "chunk_size": 20,
         "chunk_gap_s": gap,
+        "write_with_response": False,
     }
 
 
@@ -949,6 +953,7 @@ async def test_an_acquired_mtu_beats_the_stale_characteristic_size():
         "write_size": 244,
         "chunk_size": 237,
         "chunk_gap_s": printer_module.BLE_COALESCED_WRITE_DELAY,
+        "write_with_response": False,
     }
 
 
@@ -962,6 +967,7 @@ async def test_an_unacquired_mtu_keeps_the_20_byte_path_without_a_warning():
         "write_size": 20,
         "chunk_size": 20,
         "chunk_gap_s": printer_module.BLE_WRITE_CHUNK_DELAY,
+        "write_with_response": False,
     }
 
 
@@ -973,6 +979,7 @@ async def test_a_proxy_reporting_237_and_a_real_mtu_is_unchanged():
         "write_size": 237,
         "chunk_size": 237,
         "chunk_gap_s": printer_module.BLE_COALESCED_WRITE_DELAY,
+        "write_with_response": False,
     }
 
 
@@ -1113,3 +1120,169 @@ async def test_link_facts_leave_out_a_write_size_derived_from_a_defaulted_mtu():
     assert "mtu" not in facts
     assert "write_size" not in facts
     assert facts["chunk_size"] == printer_module.BLE_WRITE_CHUNK_SIZE
+
+
+def _routed_client(route, props=("write", "write-without-response", "notify"), mtu=240):
+    """A client that connected via ``route`` with a standard printer characteristic."""
+    client = FakeClient()
+    client.mtu_size = mtu
+    client.services.get_characteristic = lambda uuid: next(
+        (
+            service.characteristics[str(uuid).lower()]
+            for service in client.services.by_uuid.values()
+            if str(uuid).lower() in service.characteristics
+        ),
+        None,
+    )
+    client.add_characteristic(
+        printer_module.SERVICE_UUID,
+        CHARACTERISTIC_UUID,
+        properties=props,
+        max_write_without_response_size=244 if mtu and mtu > 23 else 20,
+    )
+    if route == "proxy":
+        client._backend = _esphome_backend()
+    elif route == "scanner-remote":
+        client._connected_scanner = _remote_scanner()
+    elif route == "scanner-local":
+        client._connected_scanner = MagicMock(spec=BaseHaScanner)
+    elif route == "bluez":
+        client._backend = SimpleNamespace(_device_path="/org/bluez/hci0/dev_X")
+    return client
+
+
+def _esphome_backend():
+    class ESPHomeBLEClient:
+        _source = "proxy-1"
+
+    ESPHomeBLEClient.__module__ = "bleak_esphome.backend.client"
+    return ESPHomeBLEClient()
+
+
+def _remote_scanner():
+    scanner = MagicMock(spec=BaseHaRemoteScanner)
+    return scanner
+
+
+async def _write_rows(client, monkeypatch, count=10):
+    pauses = []
+
+    async def fake_sleep(seconds):
+        pauses.append(seconds)
+
+    monkeypatch.setattr(printer_module, "sleep", fake_sleep)
+    transport = BLETransport(client)
+    await transport._select_profile_when_discovered()
+    for row in _b1_rows(count):
+        await transport.write(row, response=False)
+    end_page = NiimbotPacket(RequestCodeEnum.END_PAGE_PRINT, b"\x01").to_bytes()
+    await transport.write(end_page, response=True)
+    return transport, pauses
+
+
+@pytest.mark.parametrize("route", ["proxy", "scanner-remote"])
+async def test_proxy_with_write_property_acks_coalesced_writes(monkeypatch, route):
+    client = _routed_client(route)
+    transport, pauses = await _write_rows(client, monkeypatch)
+
+    *row_writes, last = client.writes
+    assert [len(data) for _, data, _ in row_writes] == [237, 237, 136]
+    assert all(response is True for _, _, response in row_writes)
+    assert last[2] is True
+    assert pauses == []
+    facts = transport.link_facts()
+    assert facts["write_with_response"] is True
+    assert facts["chunk_gap_s"] == 0.0
+
+
+@pytest.mark.parametrize("mtu", [23, None])
+async def test_proxy_with_write_property_acks_20_byte_writes(monkeypatch, mtu):
+    client = _routed_client("proxy", mtu=mtu)
+    transport, pauses = await _write_rows(client, monkeypatch, count=1)
+
+    (row,) = _b1_rows(1)
+    row_writes = client.writes[:-1]
+    assert [data for _, data, _ in row_writes] == [
+        row[offset : offset + 20] for offset in range(0, len(row), 20)
+    ]
+    assert all(response is True for _, _, response in row_writes)
+    assert pauses == []
+    assert transport.link_facts()["write_with_response"] is True
+
+
+@pytest.mark.parametrize(
+    "route, props",
+    [
+        ("proxy", ("write-without-response", "notify")),
+        ("scanner-local", ("write", "write-without-response", "notify")),
+        ("bluez", ("write", "write-without-response", "notify")),
+        (None, ("write", "write-without-response", "notify")),
+    ],
+)
+@pytest.mark.parametrize("mtu", [240, 23])
+async def test_other_links_keep_paced_unacknowledged_writes(
+    monkeypatch, route, props, mtu
+):
+    client = _routed_client(route, props=props, mtu=mtu)
+    transport, pauses = await _write_rows(client, monkeypatch, count=3)
+
+    *row_writes, last = client.writes
+    assert all(response is False for _, _, response in row_writes)
+    assert last[2] is True
+    assert pauses
+    facts = transport.link_facts()
+    assert facts["write_with_response"] is False
+    assert facts["chunk_gap_s"] > 0
+
+
+async def test_b21_c2b_realtek_without_write_property_is_not_acked(monkeypatch):
+    client = FakeClient()
+    client.mtu_size = 240
+    characteristic = client.add_characteristic(
+        REALTEK_SERVICE_UUID,
+        REALTEK_DATA_UUID,
+        properties=("write-without-response", "notify"),
+    )
+    client.services.get_characteristic = lambda uuid: None
+    client._backend = _esphome_backend()
+    transport, pauses = await _write_rows(client, monkeypatch, count=3)
+
+    assert transport._write_uuid is characteristic
+    assert all(response is False for _, _, response in client.writes[:-1])
+    assert pauses
+    assert transport.link_facts()["write_with_response"] is False
+
+
+async def test_b21_c2b_realtek_with_write_property_through_proxy_is_acked(
+    monkeypatch,
+):
+    client = FakeClient()
+    client.mtu_size = 240
+    client.add_characteristic(
+        REALTEK_SERVICE_UUID, REALTEK_DATA_UUID, properties=("write", "notify")
+    )
+    client.services.get_characteristic = lambda uuid: None
+    client._backend = _esphome_backend()
+    transport, pauses = await _write_rows(client, monkeypatch, count=3)
+
+    assert all(response is True for _, _, response in client.writes)
+    assert pauses == []
+
+
+async def test_the_write_mode_is_fixed_for_the_link(monkeypatch):
+    client = _routed_client("proxy")
+    transport, _ = await _write_rows(client, monkeypatch, count=1)
+    client._backend = SimpleNamespace(_device_path="/org/bluez/hci0/dev_X")
+    assert transport.link_facts()["write_with_response"] is True
+
+
+def test_link_classifier_tells_proxy_adapter_and_unknown_apart():
+    assert printer_module._link_is_proxy(_routed_client("scanner-remote")) is True
+    assert printer_module._link_is_proxy(_routed_client("scanner-local")) is False
+    assert printer_module._link_is_proxy(_routed_client("proxy")) is True
+    assert printer_module._link_is_proxy(_routed_client("bluez")) is False
+    assert printer_module._link_is_proxy(_routed_client(None)) is None
+    unrecognised = _routed_client(None)
+    unrecognised._backend = SimpleNamespace(_source="x")
+    assert printer_module._link_is_proxy(unrecognised) is None
+    assert printer_module._link_is_proxy(object()) is None

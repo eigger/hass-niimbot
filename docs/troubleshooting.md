@@ -80,7 +80,7 @@ The attributes are, in order. `failed_stage` is the shared name used across BLE 
 | `copies`, `density` | What the print was asked for. |
 | `cancelled` | `true` when the job was stopped by `niimbot.cancel_print` or the printer's own cancel; not a failure. |
 | `refresh_error` | The post-print status read (RFID / heartbeat) failed but the label had already printed. Informational. |
-| `mtu`, `write_size`, `chunk_size`, `chunk_gap_s` | Last, recorded just before the link is released. The link's MTU and the largest write without response it reports for the printer (each absent when the link does not say), the size image rows are actually written at (20 bytes when the link reports no more, never above 237) and the pause after each write. Meaningful for `print` sessions; other sessions carry them too but send no image data. A small `chunk_size` makes `transfer_s` long; a different proxy or a local adapter usually reports a larger one. |
+| `mtu`, `write_size`, `chunk_size`, `chunk_gap_s`, `write_with_response` | Last, recorded just before the link is released. The link's MTU and the largest write without response it reports for the printer (each absent when the link does not say), the size image rows are actually written at (20 bytes when the link reports no more, never above 237), the pause after each write (`0.0` when writes are acknowledged), and whether image writes waited for BLE acknowledgements. `write_with_response` is chosen automatically: `true` when the link goes through a Bluetooth proxy and the printer characteristic accepts acknowledged writes. Meaningful for `print` sessions; other sessions carry them too but send no image data. A small `chunk_size` makes `transfer_s` long; a different proxy or a local adapter usually reports a larger one. |
 
 ### Reading a failure
 
@@ -129,7 +129,7 @@ Connected, but the printer did not answer a status read, or rejected a setting o
 
 Failed while the image was being sent. This is the one stage that points at link quality.
 - *Check:* `rssi`, `via`, `transfer_s`, and whether it dies at the same point every time. `ReceiveDataTimeout` from the printer is the same problem seen from its side.
-- *Do:* Once: move the printer or the proxy it used (`via`), or add one. Every time at the same point: please [open an issue](https://github.com/eigger/hass-niimbot/issues) with the attributes.
+- *Do:* Once: move the printer or the proxy it used (`via`), or add one. Links through a Bluetooth proxy already use acknowledged writes automatically; check `write_with_response` in the report. Every time at the same point: please [open an issue](https://github.com/eigger/hass-niimbot/issues) with the attributes.
 
 ### `finish`
 
