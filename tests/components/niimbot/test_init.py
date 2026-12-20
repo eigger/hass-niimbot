@@ -291,12 +291,8 @@ async def test_options_flow_saves_settings_and_reloads(hass, enable_bluetooth):
     )
     await hass.async_block_till_done()
     assert result["type"] == "create_entry"
-    # AI printing and write_with_response are saved too, off unless turned on.
-    assert dict(entry.options) == {
-        **options,
-        "allow_ai_printing": False,
-        "write_with_response": False,
-    }
+    # AI printing is saved too, off unless the user turns it on.
+    assert dict(entry.options) == {**options, "allow_ai_printing": False}
     assert entry.state is ConfigEntryState.LOADED
     assert entry.runtime_data.device is not old_device
 

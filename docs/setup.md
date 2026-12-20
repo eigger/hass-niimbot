@@ -36,7 +36,6 @@ Open **Settings → Devices & services → Niimbot → Configure**.
 | Scan interval | 600 seconds | How often printer status is polled (10–9999 seconds) |
 | Keep connection | Off | Keep the BLE connection open between polls and print jobs |
 | Fetch label info online | Off | Look up the loaded label's name and dimensions from its product code (barcode) |
-| Acknowledge BLE image writes | Off | Wait for a BLE write acknowledgement after each image chunk instead of using unacknowledged writes; prevents truncated labels and GATT buffer errors on ESPHome Bluetooth proxies |
 
 Online lookup sends the label product code only. It does not send the printer serial number, RFID tag ID or other device identifiers.
 

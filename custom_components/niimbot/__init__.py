@@ -20,11 +20,9 @@ from .const import (
     CONF_KEEP_CONNECTION,
     CONF_USE_CLOUD_LABEL_INFO,
     CONF_USE_SOUND,
-    CONF_WRITE_WITH_RESPONSE,
     DEFAULT_KEEP_CONNECTION,
     DEFAULT_SCAN_INTERVAL,
     DEFAULT_USE_CLOUD_LABEL_INFO,
-    DEFAULT_WRITE_WITH_RESPONSE,
     DOMAIN,
     EMPTY_PNG,
     ImageAndBLEData,
@@ -101,12 +99,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: NiimbotConfigEntry) -> b
             entry.data.get(CONF_USE_CLOUD_LABEL_INFO, DEFAULT_USE_CLOUD_LABEL_INFO),
         )
     )
-    write_with_response = bool(
-        entry.options.get(
-            CONF_WRITE_WITH_RESPONSE,
-            entry.data.get(CONF_WRITE_WITH_RESPONSE, DEFAULT_WRITE_WITH_RESPONSE),
-        )
-    )
     # None when the option is off, so no cloud-related object exists at all and
     # no code path below can reach the network.
     cloud_lookup = LabelCloudLookup(hass) if use_cloud_label_info else None
@@ -123,7 +115,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: NiimbotConfigEntry) -> b
         address,
         keep_connection=keep_connection,
         connection_sound_seed=connection_sound_seed,
-        write_with_response=write_with_response,
     )
 
     def _publish_session_report(operation: str, trace, outcome) -> None:

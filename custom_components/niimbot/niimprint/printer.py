@@ -19,6 +19,7 @@ from blesession import (
     characteristic_or_raise,
     guarded_write,
 )
+from blesession.link import connected_via
 from PIL import Image, ImageOps
 
 from .model import (
@@ -341,6 +342,36 @@ async def acquire_mtu(client: BleakClient, timeout: float = 10.0) -> None:
 _GattTarget = str | BleakGATTCharacteristic
 
 
+def _link_is_proxy(client: BleakClient) -> bool | None:
+    """Whether the connection took a Bluetooth proxy: True, False (a local
+    adapter) or None when the route cannot be told. Never raises.
+
+    Follows the route the link actually took (``connected_via``), not the
+    advertisement.
+    """
+    try:
+        via = connected_via(client)
+        if via is None:
+            return None
+        if not isinstance(via, str):
+            # habluetooth's client wrapper records the scanner it connected through.
+            try:
+                from habluetooth import BaseHaRemoteScanner
+            except ImportError:
+                return None
+            return isinstance(via, BaseHaRemoteScanner)
+        backend = getattr(client, "_backend", None)
+        if backend is None:
+            return None
+        if "esphome" in type(backend).__module__.lower():
+            return True
+        if getattr(backend, "_device_path", None):
+            return False  # BlueZ
+        return None
+    except Exception:  # noqa: BLE001 - a probe of private attributes must not break a print
+        return None
+
+
 class BLETransport(BaseTransport):
     """The printer link, on blesession's notification queue and guarded write.
 
@@ -350,16 +381,13 @@ class BLETransport(BaseTransport):
     write and refuses one on a link that is already down.
     """
 
-    def __init__(
-        self,
-        client: BleakClient,
-        write_timeout: float = WRITE_TIMEOUT_S,
-        *,
-        write_with_response: bool = False,
-    ):
+    def __init__(self, client: BleakClient, write_timeout: float = WRITE_TIMEOUT_S):
         self._client = client
         self._write_timeout = write_timeout
-        self._write_with_response = write_with_response
+        # Image writes are acknowledged (ATT write-with-response, no pacing sleeps)
+        # on a Bluetooth proxy link whose characteristic accepts them. Decided once
+        # per link, when the profile is selected; None until then.
+        self._acked_writes: bool | None = None
         self._pending = bytearray()
         self._pending_uuid: _GattTarget | None = None
         self._coalesce: int | None = None
@@ -418,6 +446,7 @@ class BLETransport(BaseTransport):
         """``_select_profile``, refreshing GATT discovery between a few attempts."""
         for attempt in range(1, PROFILE_DISCOVERY_ATTEMPTS + 1):
             if self._select_profile():
+                self._decide_write_mode()
                 return
             if attempt == PROFILE_DISCOVERY_ATTEMPTS:
                 break
@@ -430,6 +459,38 @@ class BLETransport(BaseTransport):
                     _LOGGER.debug("get_services refresh failed (ignored): %s", err)
             await sleep(0.25 * attempt)
         # Still undiscovered: the standard profile and its retry take over.
+        self._decide_write_mode()
+
+    def _decide_write_mode(self) -> bool:
+        """Choose acknowledged image writes for this link, once its profile is known.
+
+        Unacknowledged writes can overrun an ESPHome proxy's buffer and truncate
+        labels, while a local adapter is paced fine. So acknowledged writes are
+        used only when the link went through a proxy and the write characteristic
+        has the ``write`` property; an unknown route or characteristic keeps the
+        paced, unacknowledged behaviour.
+        """
+        self._acked_writes = bool(
+            _link_is_proxy(self._client) and self._write_supports_response()
+        )
+        return self._acked_writes
+
+    def _write_supports_response(self) -> bool:
+        try:
+            characteristic = self._write_uuid
+            if isinstance(characteristic, str):
+                characteristic = self._client.services.get_characteristic(
+                    characteristic
+                )
+            return "write" in set(characteristic.properties)
+        except (AttributeError, BleakError, TypeError):
+            return False
+
+    def _acks_writes(self) -> bool:
+        """The per-link decision; made on first use if no profile selection ran."""
+        if self._acked_writes is None:
+            return self._decide_write_mode()
+        return self._acked_writes
 
     async def read(self, length: int, timeout: float = 30.0) -> bytes:
         return await self.read_notify(timeout)
@@ -515,10 +576,10 @@ class BLETransport(BaseTransport):
         facts["chunk_size"] = coalesce or BLE_WRITE_CHUNK_SIZE
         facts["chunk_gap_s"] = (
             0.0
-            if self._write_with_response
+            if self._acks_writes()
             else (BLE_COALESCED_WRITE_DELAY if coalesce else BLE_WRITE_CHUNK_DELAY)
         )
-        facts["write_with_response"] = self._write_with_response
+        facts["write_with_response"] = self._acks_writes()
         return facts
 
     def _coalesce_size(self) -> int:
@@ -541,20 +602,20 @@ class BLETransport(BaseTransport):
             uuid,
             chunk,
             step="printer command",
-            response=self._write_with_response,
+            response=self._acks_writes(),
             timeout=self._write_timeout,
         )
-        if not self._write_with_response:
+        if not self._acks_writes():
             await sleep(BLE_COALESCED_WRITE_DELAY)
 
     async def write_ble(self, uuid: _GattTarget, data: bytes, response: bool):
         """Write a command or paced image-data chunks to the BLE characteristic.
 
-        By default, row packets go without response. When the link reports a
-        write size larger than 20 bytes, they are buffered and written that many
-        bytes at a time instead of in 20-byte chunks. When
-        ``write_with_response`` is enabled, image writes use ATT write-with-
-        response for flow control without artificial pacing sleeps.
+        Row packets go without response. When the link reports a write size larger
+        than 20 bytes, they are buffered and written that many bytes at a time
+        instead of in 20-byte chunks. On a Bluetooth proxy link whose characteristic
+        accepts them (``_decide_write_mode``), image writes use ATT write-with-
+        response for flow control instead, without pacing sleeps.
         A command that expects a reply flushes the buffer first, so the printer
         always has every row before it.
         """
@@ -587,7 +648,7 @@ class BLETransport(BaseTransport):
                 for offset in range(0, len(data), BLE_WRITE_CHUNK_SIZE)
             )
         )
-        write_response = response or self._write_with_response
+        write_response = response or self._acks_writes()
         for chunk in chunks:
             await guarded_write(
                 self._client,
@@ -651,14 +712,11 @@ class PrinterClient:
         *,
         transport: BaseTransport | None = None,
         heartbeat_payload: bytes | None = None,
-        write_with_response: bool = False,
     ):
         if transport is not None:
             self._transport = transport
         elif client is not None:
-            self._transport = BLETransport(
-                client, write_with_response=write_with_response
-            )
+            self._transport = BLETransport(client)
         else:
             raise ValueError("client or transport is required")
         self._packetbuf = bytearray()

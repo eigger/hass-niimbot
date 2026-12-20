@@ -16,7 +16,7 @@ When a label does not print, the integration has usually already recorded why. T
 
 Start with the [Bluetooth proxy setup](https://github.com/eigger/blesession/blob/main/docs/bluetooth.md). Wake the printer with its power button, charge it, load the matching roll and close the cover. Close the NIIMBOT phone app and other BLE clients: an occupied printer may advertise but refuse connections. Discovery is advertisement reception, not proof of GATT connection or a successful print.
 
-The config flow does not request an account, PIN or bonding. Additional model/firmware authentication is unverified; report the exact model and firmware. Transport options are polling interval, **Keep Connection**, and **Acknowledge BLE Image Writes**; ESL-specific retry/debounce options are not provided.
+The config flow does not request an account, PIN or bonding. Additional model/firmware authentication is unverified; report the exact model and firmware. Transport options are polling interval and **Keep Connection**; ESL-specific retry/debounce options are not provided.
 
 | Model / condition | Check |
 |---|---|
@@ -80,7 +80,7 @@ The attributes are, in order. `failed_stage` is the shared name used across BLE 
 | `copies`, `density` | What the print was asked for. |
 | `cancelled` | `true` when the job was stopped by `niimbot.cancel_print` or the printer's own cancel; not a failure. |
 | `refresh_error` | The post-print status read (RFID / heartbeat) failed but the label had already printed. Informational. |
-| `mtu`, `write_size`, `chunk_size`, `chunk_gap_s`, `write_with_response` | Last, recorded just before the link is released. The link's MTU and the largest write without response it reports for the printer (each absent when the link does not say), the size image rows are actually written at (20 bytes when the link reports no more, never above 237), the pause after each write (`0.0` when **Acknowledge BLE Image Writes** is on), and whether image writes waited for BLE acknowledgements. Meaningful for `print` sessions; other sessions carry them too but send no image data. A small `chunk_size` makes `transfer_s` long; a different proxy or a local adapter usually reports a larger one. |
+| `mtu`, `write_size`, `chunk_size`, `chunk_gap_s`, `write_with_response` | Last, recorded just before the link is released. The link's MTU and the largest write without response it reports for the printer (each absent when the link does not say), the size image rows are actually written at (20 bytes when the link reports no more, never above 237), the pause after each write (`0.0` when writes are acknowledged), and whether image writes waited for BLE acknowledgements. `write_with_response` is chosen automatically: `true` when the link goes through a Bluetooth proxy and the printer characteristic accepts acknowledged writes. Meaningful for `print` sessions; other sessions carry them too but send no image data. A small `chunk_size` makes `transfer_s` long; a different proxy or a local adapter usually reports a larger one. |
 
 ### Reading a failure
 
@@ -129,7 +129,7 @@ Connected, but the printer did not answer a status read, or rejected a setting o
 
 Failed while the image was being sent. This is the one stage that points at link quality.
 - *Check:* `rssi`, `via`, `transfer_s`, and whether it dies at the same point every time. `ReceiveDataTimeout` from the printer is the same problem seen from its side.
-- *Do:* Once: move the printer or the proxy it used (`via`), or add one. If labels are truncated or fail mid-transfer through an ESPHome Bluetooth proxy, enable **Acknowledge BLE Image Writes** in **Configure** to use ATT write-with-response flow control. Every time at the same point: please [open an issue](https://github.com/eigger/hass-niimbot/issues) with the attributes.
+- *Do:* Once: move the printer or the proxy it used (`via`), or add one. Links through a Bluetooth proxy already use acknowledged writes automatically; check `write_with_response` in the report. Every time at the same point: please [open an issue](https://github.com/eigger/hass-niimbot/issues) with the attributes.
 
 ### `finish`
 
