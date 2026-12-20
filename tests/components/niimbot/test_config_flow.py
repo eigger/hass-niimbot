@@ -14,9 +14,11 @@ from custom_components.niimbot.config_flow import (
 from custom_components.niimbot.const import (
     CONF_KEEP_CONNECTION,
     CONF_USE_CLOUD_LABEL_INFO,
+    CONF_WRITE_WITH_RESPONSE,
     DEFAULT_KEEP_CONNECTION,
     DEFAULT_SCAN_INTERVAL,
     DEFAULT_USE_CLOUD_LABEL_INFO,
+    DEFAULT_WRITE_WITH_RESPONSE,
     NIIMBOT_SERVICE_UUID,
 )
 
@@ -373,3 +375,37 @@ async def test_flow_manager_rejects_duplicate_bluetooth_printer(hass, enable_blu
     )
     assert result["type"] == "abort"
     assert result["reason"] == "already_configured"
+
+
+async def test_options_flow_defaults_and_persists_write_with_response(
+    hass, enable_bluetooth
+):
+    """write_with_response defaults to False and persists when enabled in options."""
+    from tests.components.niimbot.conftest import setup_entry
+
+    entry = await setup_entry(hass)
+    assert DEFAULT_WRITE_WITH_RESPONSE is False
+
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    assert result["type"] == "form"
+    assert result["step_id"] == "init"
+    schema_defaults = {
+        key.schema: key.default()
+        for key in result["data_schema"].schema
+        if hasattr(key, "schema") and callable(key.default)
+    }
+    assert schema_defaults[CONF_WRITE_WITH_RESPONSE] is False
+
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        user_input={
+            CONF_SCAN_INTERVAL: DEFAULT_SCAN_INTERVAL,
+            CONF_KEEP_CONNECTION: DEFAULT_KEEP_CONNECTION,
+            CONF_USE_CLOUD_LABEL_INFO: DEFAULT_USE_CLOUD_LABEL_INFO,
+            CONF_WRITE_WITH_RESPONSE: True,
+        },
+    )
+    await hass.async_block_till_done()
+    assert result["type"] == "create_entry"
+    assert entry.options[CONF_WRITE_WITH_RESPONSE] is True
+    assert entry.runtime_data.device.write_with_response is True

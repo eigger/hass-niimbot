@@ -292,7 +292,7 @@ class BaseTransport(metaclass=abc.ABCMeta):
         """Reset per-job transport state before a print; most keep none."""
         self.discard_pending()
 
-    def link_facts(self) -> dict[str, float]:
+    def link_facts(self) -> dict[str, float | bool]:
         """Link facts for the session report; most transports have none."""
         return {}
 
@@ -350,9 +350,16 @@ class BLETransport(BaseTransport):
     write and refuses one on a link that is already down.
     """
 
-    def __init__(self, client: BleakClient, write_timeout: float = WRITE_TIMEOUT_S):
+    def __init__(
+        self,
+        client: BleakClient,
+        write_timeout: float = WRITE_TIMEOUT_S,
+        *,
+        write_with_response: bool = False,
+    ):
         self._client = client
         self._write_timeout = write_timeout
+        self._write_with_response = write_with_response
         self._pending = bytearray()
         self._pending_uuid: _GattTarget | None = None
         self._coalesce: int | None = None
@@ -493,9 +500,9 @@ class BLETransport(BaseTransport):
             return size
         return max(size or 0, mtu - 3)
 
-    def link_facts(self) -> dict[str, float]:
+    def link_facts(self) -> dict[str, float | bool]:
         """MTU, the write size, and the size and gap rows are sent at."""
-        facts: dict[str, float] = {}
+        facts: dict[str, float | bool] = {}
         # An MTU that is only bleak's default is not a fact about the link, so
         # neither it nor a write size derived from it is reported.
         mtu = self._known_mtu()
@@ -507,8 +514,11 @@ class BLETransport(BaseTransport):
         coalesce = self._coalesce_size()
         facts["chunk_size"] = coalesce or BLE_WRITE_CHUNK_SIZE
         facts["chunk_gap_s"] = (
-            BLE_COALESCED_WRITE_DELAY if coalesce else BLE_WRITE_CHUNK_DELAY
+            0.0
+            if self._write_with_response
+            else (BLE_COALESCED_WRITE_DELAY if coalesce else BLE_WRITE_CHUNK_DELAY)
         )
+        facts["write_with_response"] = self._write_with_response
         return facts
 
     def _coalesce_size(self) -> int:
@@ -531,17 +541,20 @@ class BLETransport(BaseTransport):
             uuid,
             chunk,
             step="printer command",
-            response=False,
+            response=self._write_with_response,
             timeout=self._write_timeout,
         )
-        await sleep(BLE_COALESCED_WRITE_DELAY)
+        if not self._write_with_response:
+            await sleep(BLE_COALESCED_WRITE_DELAY)
 
     async def write_ble(self, uuid: _GattTarget, data: bytes, response: bool):
         """Write a command or paced image-data chunks to the BLE characteristic.
 
-        Row packets go without response. When the link reports a write size larger
-        than 20 bytes, they are buffered and written that many bytes at a time
-        instead of in 20-byte chunks.
+        By default, row packets go without response. When the link reports a
+        write size larger than 20 bytes, they are buffered and written that many
+        bytes at a time instead of in 20-byte chunks. When
+        ``write_with_response`` is enabled, image writes use ATT write-with-
+        response for flow control without artificial pacing sleeps.
         A command that expects a reply flushes the buffer first, so the printer
         always has every row before it.
         """
@@ -574,16 +587,17 @@ class BLETransport(BaseTransport):
                 for offset in range(0, len(data), BLE_WRITE_CHUNK_SIZE)
             )
         )
+        write_response = response or self._write_with_response
         for chunk in chunks:
             await guarded_write(
                 self._client,
                 uuid,
                 chunk,
                 step="printer command",
-                response=response,
+                response=write_response,
                 timeout=self._write_timeout,
             )
-            if not response:
+            if not write_response:
                 await sleep(BLE_WRITE_CHUNK_DELAY)
 
     async def start_notify(self, uuid: str):
@@ -637,11 +651,14 @@ class PrinterClient:
         *,
         transport: BaseTransport | None = None,
         heartbeat_payload: bytes | None = None,
+        write_with_response: bool = False,
     ):
         if transport is not None:
             self._transport = transport
         elif client is not None:
-            self._transport = BLETransport(client)
+            self._transport = BLETransport(
+                client, write_with_response=write_with_response
+            )
         else:
             raise ValueError("client or transport is required")
         self._packetbuf = bytearray()
@@ -662,7 +679,7 @@ class PrinterClient:
         """True on the B21_C2B Realtek channel, which needs Connect before reads."""
         return bool(getattr(self._transport, "_alternate_profile", False))
 
-    def link_facts(self) -> dict[str, float]:
+    def link_facts(self) -> dict[str, float | bool]:
         """What the link negotiated, for the session report."""
         return self._transport.link_facts()
 

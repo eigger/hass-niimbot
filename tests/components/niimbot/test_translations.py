@@ -15,6 +15,7 @@ EXPECTED_OPTION_KEYS = {
     "scan_interval",
     "keep_connection",
     "use_cloud_label_info",
+    "write_with_response",
 }
 
 

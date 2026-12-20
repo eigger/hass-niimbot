@@ -18,7 +18,7 @@
 
 먼저 [Bluetooth 프록시 설정](https://github.com/eigger/blesession/blob/main/docs/bluetooth.ko.md)을 확인하세요. 전원 버튼으로 프린터를 깨우고 충전, 맞는 롤 장착, 커버 닫힘을 확인합니다. NIIMBOT 휴대폰 앱과 다른 BLE 클라이언트를 종료하세요. 다른 앱이 점유 중이어도 광고는 보일 수 있습니다. 발견이 GATT 연결이나 인쇄 성공을 뜻하지 않습니다.
 
-설정 흐름은 계정, PIN, 본딩을 요구하지 않습니다. 특정 모델과 펌웨어의 추가 인증은 미검증이므로 모델과 펌웨어를 제보하세요. 전송 관련 통합 옵션은 폴링 간격과 **Keep Connection**이며 ESL 전용 재시도, Debounce는 제공하지 않습니다.
+설정 흐름은 계정, PIN, 본딩을 요구하지 않습니다. 특정 모델과 펌웨어의 추가 인증은 미검증이므로 모델과 펌웨어를 제보하세요. 전송 관련 통합 옵션은 폴링 간격, **Keep Connection**, **Acknowledge BLE Image Writes**이며 ESL 전용 재시도, Debounce는 제공하지 않습니다.
 
 | 모델 / 조건 | 확인 |
 |---|---|
@@ -82,7 +82,7 @@ Home Assistant는 Print Duration의 속성을 상태 변경마다 기록하므�
 | `copies`, `density` | 인쇄에 요청된 값. |
 | `cancelled` | `niimbot.cancel_print`나 프린터 자체 취소로 작업이 중단됐으면 `true`. 실패가 아닙니다. |
 | `refresh_error` | 인쇄 후 상태 읽기(RFID / 하트비트)는 실패했지만 라벨은 이미 인쇄됨. 참고용. |
-| `mtu`, `write_size`, `chunk_size`, `chunk_gap_s` | 링크를 해제하기 직전에 마지막으로 기록됩니다. 링크의 MTU와 링크가 프린터에 대해 보고하는 응답 없는 쓰기의 최대 크기(링크가 알려주지 않으면 각각 생략), 이미지 행을 실제로 쓰는 크기(링크가 더 크게 보고하지 않으면 20바이트, 최대 237바이트), 쓰기마다의 대기 시간. 의미가 있는 것은 `print` 세션이며, 다른 세션에도 붙지만 이미지 데이터는 보내지 않습니다. `chunk_size`가 작으면 `transfer_s`가 길어지며, 다른 프록시나 로컬 어댑터가 더 큰 값을 보고하는 경우가 많습니다. |
+| `mtu`, `write_size`, `chunk_size`, `chunk_gap_s`, `write_with_response` | 링크를 해제하기 직전에 마지막으로 기록됩니다. 링크의 MTU와 링크가 프린터에 대해 보고하는 응답 없는 쓰기의 최대 크기(링크가 알려주지 않으면 각각 생략), 이미지 행을 실제로 쓰는 크기(링크가 더 크게 보고하지 않으면 20바이트, 최대 237바이트), 쓰기마다의 대기 시간(**Acknowledge BLE Image Writes**가 켜져 있으면 `0.0`), 그리고 이미지 쓰기가 BLE 응답을 기다렸는지 여부입니다. 의미가 있는 것은 `print` 세션이며, 다른 세션에도 붙지만 이미지 데이터는 보내지 않습니다. `chunk_size`가 작으면 `transfer_s`가 길어지며, 다른 프록시나 로컬 어댑터가 더 큰 값을 보고하는 경우가 많습니다. |
 
 ### 실패 읽기
 
@@ -131,7 +131,7 @@ Last Failure의 `failed_stage`부터 시작하세요: 세션이 어디까지 갔
 
 이미지를 보내는 중 실패했습니다. 링크 품질을 가리키는 유일한 단계입니다.
 - *확인:* `rssi`, `via`, `transfer_s`, 매번 같은 지점에서 죽는지. 프린터 쪽의 `ReceiveDataTimeout`은 같은 문제를 반대편에서 본 것입니다.
-- *조치:* 한 번: 프린터나 사용된 프록시(`via`)를 옮기거나 하나 추가. 매번 같은 지점에서 실패한다면 속성과 함께 [이슈를 열어주세요](https://github.com/eigger/hass-niimbot/issues).
+- *조치:* 한 번: 프린터나 사용된 프록시(`via`)를 옮기거나 하나 추가. ESPHome Bluetooth 프록시를 통해 인쇄할 때 라벨이 잘리거나 전송 중간에 실패하면 **구성**에서 **BLE 이미지 쓰기 응답 확인**(**Acknowledge BLE Image Writes**)을 켜서 ATT write-with-response 흐름 제어를 사용하세요. 매번 같은 지점에서 실패한다면 속성과 함께 [이슈를 열어주세요](https://github.com/eigger/hass-niimbot/issues).
 
 ### `finish`
 

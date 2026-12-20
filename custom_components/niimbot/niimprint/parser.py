@@ -125,10 +125,15 @@ class NiimbotDevice:
     """Data for Niimbot BLE sensors."""
 
     def __init__(
-        self, address, keep_connection=False, connection_sound_seed: bool | None = True
+        self,
+        address,
+        keep_connection=False,
+        connection_sound_seed: bool | None = True,
+        write_with_response: bool = False,
     ):
         self.address = address
         self.keep_connection = keep_connection
+        self.write_with_response = write_with_response
         self.lock = asyncio.Lock()
         self.model = None
         self._ble_name: str | None = None
@@ -456,7 +461,9 @@ class NiimbotDevice:
         # rows go out in 20-byte writes (#190). A no-op on other backends.
         await acquire_mtu(self.client)
         self._printer = PrinterClient(
-            self.client, heartbeat_payload=self._heartbeat_payload
+            self.client,
+            heartbeat_payload=self._heartbeat_payload,
+            write_with_response=self.write_with_response,
         )
         try:
             await self._timed("subscribe", self._printer.start_notify())

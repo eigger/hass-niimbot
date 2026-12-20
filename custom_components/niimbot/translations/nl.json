@@ -14,12 +14,14 @@
                 "data": {
                     "scan_interval": "Scaninterval",
                     "keep_connection": "BLE-verbinding openhouden",
-                    "use_cloud_label_info": "Labelinformatie online ophalen"
+                    "use_cloud_label_info": "Labelinformatie online ophalen",
+                    "write_with_response": "BLE-afbeeldingsschrijfopdrachten bevestigen"
                 },
                 "data_description": {
                     "scan_interval": "Interval in seconden waarmee de printerstatus wordt opgevraagd (batterij, printkoptemperatuur, RFID-/labelinformatie, enz.). Lagere waarden werken de status sneller bij, maar kosten meer batterij.",
                     "keep_connection": "Houd de bluetoothverbinding continu open in plaats van na elke handeling te verbreken. Dit voorkomt wachttijd voor het opnieuw verbinden bij het printen, maar kost meer batterij en andere apparaten kunnen dan geen verbinding met de printer maken.",
-                    "use_cloud_label_info": "Zoek de naam en het formaat van het geplaatste label op bij een NIIMBOT-server aan de hand van de productcode (barcode). Standaard uit. Alleen de productcode wordt verstuurd: geen serienummer, tag-ID of andere apparaatgegevens."
+                    "use_cloud_label_info": "Zoek de naam en het formaat van het geplaatste label op bij een NIIMBOT-server aan de hand van de productcode (barcode). Standaard uit. Alleen de productcode wordt verstuurd: geen serienummer, tag-ID of andere apparaatgegevens.",
+                    "write_with_response": "Wacht op een BLE-schrijfbevestiging na elk afbeeldingsblok in plaats van onbevestigde schrijfopdrachten te gebruiken. Iets langzamer, maar voorkomt afgekapte labels en GATT-bufferfouten bij het printen via ESPHome Bluetooth-proxy's."
                 }
             },
             "user": {
@@ -27,13 +29,15 @@
                     "address": "Apparaat",
                     "scan_interval": "Scaninterval",
                     "keep_connection": "BLE-verbinding openhouden",
-                    "use_cloud_label_info": "Labelinformatie online ophalen"
+                    "use_cloud_label_info": "Labelinformatie online ophalen",
+                    "write_with_response": "BLE-afbeeldingsschrijfopdrachten bevestigen"
                 },
                 "description": "Kies een apparaat om in te stellen",
                 "data_description": {
                     "scan_interval": "Interval in seconden waarmee de printerstatus wordt opgevraagd (batterij, printkoptemperatuur, RFID-/labelinformatie, enz.). Lagere waarden werken de status sneller bij, maar kosten meer batterij.",
                     "keep_connection": "Houd de bluetoothverbinding continu open in plaats van na elke handeling te verbreken. Dit voorkomt wachttijd voor het opnieuw verbinden bij het printen, maar kost meer batterij en andere apparaten kunnen dan geen verbinding met de printer maken.",
-                    "use_cloud_label_info": "Zoek de naam en het formaat van het geplaatste label op bij een NIIMBOT-server aan de hand van de productcode (barcode). Standaard uit. Alleen de productcode wordt verstuurd: geen serienummer, tag-ID of andere apparaatgegevens."
+                    "use_cloud_label_info": "Zoek de naam en het formaat van het geplaatste label op bij een NIIMBOT-server aan de hand van de productcode (barcode). Standaard uit. Alleen de productcode wordt verstuurd: geen serienummer, tag-ID of andere apparaatgegevens.",
+                    "write_with_response": "Wacht op een BLE-schrijfbevestiging na elk afbeeldingsblok in plaats van onbevestigde schrijfopdrachten te gebruiken. Iets langzamer, maar voorkomt afgekapte labels en GATT-bufferfouten bij het printen via ESPHome Bluetooth-proxy's."
                 }
             }
         }
@@ -46,6 +50,7 @@
                     "scan_interval": "Scaninterval",
                     "keep_connection": "BLE-verbinding openhouden",
                     "use_cloud_label_info": "Labelinformatie online ophalen",
+                    "write_with_response": "BLE-afbeeldingsschrijfopdrachten bevestigen",
                     "allow_ai_printing": "Printen door AI toestaan"
                 },
                 "description": "Wijzig de opties van je apparaat",
@@ -53,6 +58,7 @@
                     "scan_interval": "Interval in seconden waarmee de printerstatus wordt opgevraagd (batterij, printkoptemperatuur, RFID-/labelinformatie, enz.). Lagere waarden werken de status sneller bij, maar kosten meer batterij.",
                     "keep_connection": "Houd de bluetoothverbinding continu open in plaats van na elke handeling te verbreken. Dit voorkomt wachttijd voor het opnieuw verbinden bij het printen, maar kost meer batterij en andere apparaten kunnen dan geen verbinding met de printer maken.",
                     "use_cloud_label_info": "Zoek de naam en het formaat van het geplaatste label op bij een NIIMBOT-server aan de hand van de productcode (barcode). Standaard uit. Alleen de productcode wordt verstuurd: geen serienummer, tag-ID of andere apparaatgegevens.",
+                    "write_with_response": "Wacht op een BLE-schrijfbevestiging na elk afbeeldingsblok in plaats van onbevestigde schrijfopdrachten te gebruiken. Iets langzamer, maar voorkomt afgekapte labels en GATT-bufferfouten bij het printen via ESPHome Bluetooth-proxy's.",
                     "allow_ai_printing": "Laat AI-agents (Assist, de MCP-server) echte labels printen op deze printer. Standaard uit: agents kunnen dan nog wel printers opvragen en voorbeelden maken, maar printen verbruikt labels en kan niet ongedaan worden gemaakt."
                 }
             }

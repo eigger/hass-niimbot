@@ -884,6 +884,7 @@ async def test_link_facts_report_mtu_and_write_sizes():
         "write_size": 140,
         "chunk_size": 140,
         "chunk_gap_s": printer_module.BLE_COALESCED_WRITE_DELAY,
+        "write_with_response": False,
     }
 
 
@@ -894,10 +895,12 @@ async def test_link_facts_show_the_20_byte_path_and_skip_unknowns():
         "write_size": 20,
         "chunk_size": 20,
         "chunk_gap_s": gap,
+        "write_with_response": False,
     }
     assert BLETransport(MagicMock()).link_facts() == {
         "chunk_size": 20,
         "chunk_gap_s": gap,
+        "write_with_response": False,
     }
 
 
@@ -949,6 +952,7 @@ async def test_an_acquired_mtu_beats_the_stale_characteristic_size():
         "write_size": 244,
         "chunk_size": 237,
         "chunk_gap_s": printer_module.BLE_COALESCED_WRITE_DELAY,
+        "write_with_response": False,
     }
 
 
@@ -962,6 +966,7 @@ async def test_an_unacquired_mtu_keeps_the_20_byte_path_without_a_warning():
         "write_size": 20,
         "chunk_size": 20,
         "chunk_gap_s": printer_module.BLE_WRITE_CHUNK_DELAY,
+        "write_with_response": False,
     }
 
 
@@ -973,6 +978,7 @@ async def test_a_proxy_reporting_237_and_a_real_mtu_is_unchanged():
         "write_size": 237,
         "chunk_size": 237,
         "chunk_gap_s": printer_module.BLE_COALESCED_WRITE_DELAY,
+        "write_with_response": False,
     }
 
 
@@ -1113,3 +1119,65 @@ async def test_link_facts_leave_out_a_write_size_derived_from_a_defaulted_mtu():
     assert "mtu" not in facts
     assert "write_size" not in facts
     assert facts["chunk_size"] == printer_module.BLE_WRITE_CHUNK_SIZE
+
+
+async def test_write_with_response_coalesced_uses_ack_and_skips_delay(monkeypatch):
+    pauses = []
+
+    async def fake_sleep(seconds):
+        pauses.append(seconds)
+
+    monkeypatch.setattr(printer_module, "sleep", fake_sleep)
+    client = FakeClient()
+    client.mtu_size = 240
+    transport = BLETransport(client, write_with_response=True)
+
+    rows = _b1_rows(10)
+    for row in rows:
+        await transport.write(row, response=False)
+    end_page = NiimbotPacket(RequestCodeEnum.END_PAGE_PRINT, b"\x01").to_bytes()
+    await transport.write(end_page, response=True)
+
+    *row_writes, last = client.writes
+    assert [len(data) for _, data, _ in row_writes] == [237, 237, 136]
+    assert all(response is True for _, _, response in row_writes)
+    assert last == (CHARACTERISTIC_UUID, end_page, True)
+    assert pauses == []
+    assert transport.link_facts() == {
+        "mtu": 240,
+        "write_size": 237,
+        "chunk_size": 237,
+        "chunk_gap_s": 0.0,
+        "write_with_response": True,
+    }
+
+
+@pytest.mark.parametrize("mtu", [23, None])
+async def test_write_with_response_20_byte_path_uses_ack_and_skips_delay(
+    monkeypatch, mtu
+):
+    pauses = []
+
+    async def fake_sleep(seconds):
+        pauses.append(seconds)
+
+    monkeypatch.setattr(printer_module, "sleep", fake_sleep)
+    client = FakeClient()
+    client.mtu_size = mtu
+    transport = BLETransport(client, write_with_response=True)
+
+    (row,) = _b1_rows(1)
+    await transport.write(row, response=False)
+    assert [data for _, data, _ in client.writes] == [
+        row[offset : offset + 20] for offset in range(0, len(row), 20)
+    ]
+    assert all(response is True for _, _, response in client.writes)
+    assert pauses == []
+
+
+async def test_printer_client_forwards_write_with_response():
+    client = FakeClient()
+    client.mtu_size = 240
+    printer = PrinterClient(client, write_with_response=True)
+    assert printer.link_facts()["write_with_response"] is True
+    assert printer.link_facts()["chunk_gap_s"] == 0.0
