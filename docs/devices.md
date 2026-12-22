@@ -6,6 +6,32 @@ hardware constraints that a client has to respect.
 Related: [protocol.md](protocol.md) · [device-info.md](device-info.md) · [printing.md](printing.md) ·
 [rfid.md](rfid.md)
 
+## Confirmed printers
+
+Printers that someone has reported printing with this integration. Each row covers only the firmware
+and connection it names; other revisions may behave differently. A model that appears only in the
+[Models](#models) table is recognised by its ID, but no working print has been recorded for it here.
+
+| Model (ID) | Hardware / firmware | Connection | Result | Source |
+| --- | --- | --- | --- | --- |
+| B1 (4096) | HW 5.1 / FW 5.26; FW 5.14 | Bluetooth proxy | Prints | [#202](https://github.com/eigger/hass-niimbot/pull/202), [#156](https://github.com/eigger/hass-niimbot/pull/156) |
+| B1 Pro (4097) | FW 2.12 | Bluetooth proxy | Prints | [#60](https://github.com/eigger/hass-niimbot/issues/60) |
+| B1 Pro (4097) | HW 2.01 / FW 2.18 | Local adapter | Partial: some full 50×80 mm labels stalled before 5.1.0; the fix has not been confirmed | [#190](https://github.com/eigger/hass-niimbot/issues/190), [#191](https://github.com/eigger/hass-niimbot/pull/191) |
+| B2 Pro (6912) | Not recorded | Not recorded | Reported working | Listed as verified; no details recorded |
+| B21 Pro (785) | Not recorded | Not recorded | Reported working | [#9](https://github.com/eigger/hass-niimbot/pull/9); no details recorded |
+| B21S (777) | HW 40.1 / FW 40.36 | Not recorded | Prints since 4.4.2 | [#153](https://github.com/eigger/hass-niimbot/issues/153) |
+| B21-C2B (771 only) | HW 39.01 / FW 39.06 | Not recorded | Prints | [#200](https://github.com/eigger/hass-niimbot/pull/200) |
+| D11 (512) | FW 1.74 | Bluetooth proxy | Prints; occasional `DataError` reported | [#141](https://github.com/eigger/hass-niimbot/issues/141), [#164](https://github.com/eigger/hass-niimbot/issues/164) |
+| D11 (512) | FW 9.07 | Not recorded | Prints | [#182](https://github.com/eigger/hass-niimbot/issues/182) |
+| D101 (2560) | FW 3.15 | Local adapter | Prints (one label, one printer); proxy not tested | [#204](https://github.com/eigger/hass-niimbot/pull/204) |
+| D110 (2304, 2305) | FW 5.34 | Bluetooth proxy | Prints | [#156](https://github.com/eigger/hass-niimbot/pull/156), [#148](https://github.com/eigger/hass-niimbot/pull/148) |
+| D110_M (2320) | HW 4.01 / FW 4.31 | Not recorded | Prints | [#175](https://github.com/eigger/hass-niimbot/issues/175), [#128](https://github.com/eigger/hass-niimbot/issues/128) |
+
+B21-C2B ID 775 and other B21-C2B firmware have not been physically verified.
+
+To add a printer, open an issue with the model ID, hardware and firmware versions, local adapter or
+Bluetooth proxy, label size and what came out on paper.
+
 ## How to read this
 
 - **Model ID** — the value from `PrinterInfo` key 8. Remember the single-byte responses need shifting;
@@ -24,6 +50,8 @@ Print width is given in millimetres, but the real per-row pixel limit is `printh
 `niimprint/model.py`. The two do not always agree, so size images against `printheadPixels`.
 
 ## Models
+
+This is a specification list, not a list of tested printers; see [Confirmed printers](#confirmed-printers).
 
 | Model ID | Model | Series | DPI | Max width (mm) | Max length (mm) | Density | RFID | Label types | Other |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |

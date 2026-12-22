@@ -181,22 +181,25 @@ SetDensity → SetLabelType → PrintStart(1b) → PrintClear
 → rows… → PageEnd → poll → PrintEnd
 ```
 
-Two peculiarities: the width field is sent as `0`, and `PrintClear` (`0x20`) is required. No other
-generation uses `PrintClear`.
+Two peculiarities: the width field is sent as `0`, and `PrintClear` (`0x20`) is required. The D110
+generation sends it too, but continues when it is refused or unanswered.
 
 ### D110 generation
 
-Models: D110, B21S, B21S_C2B.
+Models: D110, D101, B21S_C2B. D11 (ID 512) also uses it when Connect answers `ConnectedNew`.
 
 ```
-SetDensity → SetLabelType → PrintStart(1b)
+SetDensity → SetLabelType → PrintStart(1b) → PrintClear
 → PageStart → SetPageSize(4b: rows, cols) → PrintQuantity
 → rows… → PageEnd → poll → PrintEnd
 ```
 
+D101 (ID 2560, firmware 3.15) needs Connect, a 0.5 s pause, a heartbeat and a roll tag read before this
+sequence; without them `PageStart` is answered with `DataError`. It also needs one row per BLE write.
+
 ### V4 generation
 
-Models: B1, B1 Pro, B21, B3S, etc. — default fallback for unrecognised models (unless protocol version >= 5).
+Models: B1, B1 Pro, B21, B21S, B3S, etc. — default fallback for unrecognised models (unless protocol version >= 5).
 
 ```
 SetDensity → SetLabelType → PrintStart(7b)

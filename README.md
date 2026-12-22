@@ -83,7 +83,7 @@ Tools: `list_printers` (printers, label size, supplies, battery, last error), `g
 
 ## Important limitations
 
-B1, B1 Pro, B2 Pro, B21 Pro, D110, and one B21-C2B variant (model ID 771, HW 39.01/FW 39.06) are verified. B21-C2B model ID 771 uses its B21_V1 task and currently supports one copy per print job; ID 775 and other B21-C2B firmware remain unverified. Other models and firmware may behave differently. See [model settings and label sizing](docs/label-sizing.md) and the [full device reference](docs/devices.md).
+B1, B1 Pro, B2 Pro, B21 Pro, B21S, B21-C2B (model ID 771 only), D11, D101, D110 and D110_M have been reported working. Most reports cover specific firmware, so check [confirmed printers](docs/devices.md#confirmed-printers) for the versions and connection types; other models and firmware may behave differently. B21-C2B model ID 771 currently supports one copy per print job. See [model settings and label sizing](docs/label-sizing.md) and the [full device reference](docs/devices.md).
 
 Online label lookup is optional and off by default. When enabled, only the label product barcode is sent to NIIMBOT's catalogue. If lookup fails, specify dimensions explicitly: the legacy `400×240` px fallback does not fit every roll. A reported BLE success does not verify physical print quality.
 
