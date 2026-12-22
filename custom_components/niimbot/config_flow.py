@@ -78,6 +78,7 @@ NIIMBOT_NAME_PREFIXES = (
     "B2 Pro",
     "B21",
     "B3S",
+    "D101",
     "D11",
     "M2_",
     "N1-",

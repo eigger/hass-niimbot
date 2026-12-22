@@ -57,6 +57,8 @@ BLE_WRITE_CHUNK_DELAY = 0.004
 BLE_COALESCE_MAX = 237
 # Pause after each coalesced write; 4 ms lost rows through ESPHome proxies (#156).
 BLE_COALESCED_WRITE_DELAY = 0.012
+# Pause after Connect before a D101 is asked anything else.
+D101_CONNECT_SETTLE = 0.5
 
 
 SERVICE_UUID = "e7810a71-73ae-499d-8c15-faa9aef0c3f2"
@@ -383,6 +385,8 @@ class BLETransport(BaseTransport):
 
     def __init__(self, client: BleakClient, write_timeout: float = WRITE_TIMEOUT_S):
         self._client = client
+        # D101: rows are never joined into larger writes (see write_ble).
+        self.one_row_per_write = False
         self._write_timeout = write_timeout
         # Image writes are acknowledged (ATT write-with-response, no pacing sleeps)
         # on a Bluetooth proxy link whose characteristic accepts them. Decided once
@@ -620,6 +624,10 @@ class BLETransport(BaseTransport):
         always has every row before it.
         """
         size = 0 if response else self._coalesce_size()
+        if self.one_row_per_write and size >= len(data):
+            # A D101 (fw 3.15) kept only the last of the joined writes.
+            await self._paced_write(uuid, data)
+            return
         if self._pending and self._pending_uuid != uuid:
             # Buffered rows belong to another characteristic; send them there first.
             pending, self._pending = bytes(self._pending), bytearray()
@@ -820,6 +828,8 @@ class PrinterClient:
                     generation.value,
                 )
 
+            if model == PrinterModel.D101:
+                await self._open_d101_session()
             if generation == PrintGeneration.OLD_D11 and model == PrinterModel.D11:
                 # Model id 512 covers two firmware families that BLE names cannot
                 # tell apart; niimbluelib uses the Connect result to choose.
@@ -1382,6 +1392,21 @@ class PrinterClient:
         if n >= 302:
             return 5
         return 0
+
+    async def _open_d101_session(self) -> None:
+        """Connect, pause, then read heartbeat and roll tag before a job.
+
+        Without this a D101 (fw 3.15) answers PageStart with DataError. Best
+        effort: a refusal shows up in the print itself.
+        """
+        self._transport.one_row_per_write = True
+        await self.connect_negotiate()
+        await sleep(D101_CONNECT_SETTLE)
+        for read in (self.heartbeat, self.get_rfid):
+            try:
+                await read()
+            except (PrinterTimeout, PrinterCommandUnsupported, PrinterError) as err:
+                _LOGGER.debug("D101 session read skipped: %s", type(err).__name__)
 
     async def connect_negotiate(self) -> ConnectResult | None:
         """Best-effort Connect (0xC1) handshake; None when unanswered or unknown."""
