@@ -629,7 +629,9 @@ modelsLibrary: list[PrinterModelMeta] = [
     },
     {
         "model": PrinterModel.D101,
-        "generation": PrintGeneration.V4,
+        # D101 (id 2560, fw 3.15) acks the B1/V4 sequence but prints nothing;
+        # the D110 sequence prints (checked on paper).
+        "generation": PrintGeneration.D110,
         "id": [2560],
         "dpi": 203,
         "printDirection": PrintDirection.LEFT,

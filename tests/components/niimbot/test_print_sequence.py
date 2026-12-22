@@ -2,6 +2,7 @@
 
 import asyncio
 import struct
+from unittest.mock import AsyncMock, MagicMock
 
 from PIL import Image
 import pytest
@@ -13,6 +14,7 @@ from custom_components.niimbot.niimprint.model import (
 )
 from custom_components.niimbot.niimprint.packet import NiimbotPacket
 from custom_components.niimbot.niimprint.printer import (
+    BLETransport,
     PAGE_INDEX_CMD,
     PRINTER_STATUS_DATA_RESP,
     ConnectResult,
@@ -28,7 +30,7 @@ def run(coro):
 
 def test_models_library_generation_assignments():
     old_d11_models = {PrinterModel.D11, PrinterModel.D11S}
-    d110_models = {PrinterModel.D110, PrinterModel.B21S_C2B}
+    d110_models = {PrinterModel.D101, PrinterModel.D110, PrinterModel.B21S_C2B}
     v5_models = {
         PrinterModel.D11_H,
         PrinterModel.D11_PRO,
@@ -478,3 +480,52 @@ def test_b21_c2b_end_print_retry_honours_cancellation():
         assert RequestCodeEnum.CANCEL_PRINT in types
 
     run(_test())
+
+
+def test_d101_opens_the_session_before_the_d110_sequence():
+    transport = _print(
+        PrinterModel.D101,
+        [
+            NiimbotPacket(CONNECT_ACK, b"\x02"),
+            NiimbotPacket(0xDD, bytes.fromhex("1f690b470c3a32320104")),
+            NiimbotPacket(0x1B, b"\x00"),
+        ],
+    )
+    sent = [p.type for p in transport.written_packets]
+    assert sent[:4] == [
+        RequestCodeEnum.CONNECT,
+        RequestCodeEnum.HEARTBEAT,
+        RequestCodeEnum.GET_RFID,
+        RequestCodeEnum.SET_LABEL_DENSITY,
+    ]
+    assert _page_size(transport) == (10, 96)
+
+
+@pytest.mark.parametrize(("one_row", "writes"), [(True, 3), (False, 1)])
+def test_one_row_per_write_keeps_rows_apart(one_row, writes):
+    client = MagicMock()
+    client.is_connected = True
+    client.write_gatt_char = AsyncMock()
+    transport = BLETransport(client)
+    transport.one_row_per_write = one_row
+    transport._coalesce = 133
+
+    async def _send():
+        for _ in range(3):
+            await transport.write(b"x" * 27, response=False)
+        await transport.write(b"end", response=True)
+
+    run(_send())
+    rows = client.write_gatt_char.await_args_list[:-1]
+    assert len(rows) == writes
+    assert b"".join(call.args[1] for call in rows) == b"x" * 81
+
+
+def test_only_the_d101_sends_one_row_per_write():
+    opening = [
+        NiimbotPacket(CONNECT_ACK, b"\x02"),
+        NiimbotPacket(0xDD, bytes.fromhex("1f690b470c3a32320104")),
+        NiimbotPacket(0x1B, b"\x00"),
+    ]
+    assert _print(PrinterModel.D101, opening).one_row_per_write is True
+    assert getattr(_print(PrinterModel.D110, []), "one_row_per_write", False) is False

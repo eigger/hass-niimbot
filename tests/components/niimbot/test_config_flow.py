@@ -373,3 +373,10 @@ async def test_flow_manager_rejects_duplicate_bluetooth_printer(hass, enable_blu
     )
     assert result["type"] == "abort"
     assert result["reason"] == "already_configured"
+
+
+def test_d101_name_is_recognised():
+    from custom_components.niimbot.config_flow import _name_looks_like_niimbot
+
+    assert _name_looks_like_niimbot("D101-DA00000000", "00:11:22:33:44:55")
+    assert not _name_looks_like_niimbot("D1:01:22:33:44:55", "D1:01:22:33:44:55")
