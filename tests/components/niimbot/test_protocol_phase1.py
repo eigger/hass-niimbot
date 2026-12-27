@@ -298,6 +298,21 @@ def test_battery_percentage_b1_pro_advanced2_is_bucket():
     assert _battery_percentage(2, "B1_PRO", variant="advanced2") == 50
 
 
+@pytest.mark.parametrize("variant", [None, "advanced1", "advanced2"])
+@pytest.mark.parametrize("model", ["B1", "B1_PRO"])
+def test_battery_percentage_above_bucket_range_is_percentage(model, variant):
+    assert _battery_percentage(80, model, variant=variant) == 80
+    assert _battery_percentage(100, model, variant=variant) == 100
+    assert _battery_percentage(255, model, variant=variant) == 100
+
+
+def test_battery_percentage_low_values():
+    # PrinterInfo key 10 (no variant) and Advanced1 are direct on the B1 Pro.
+    assert _battery_percentage(4, "B1_PRO") == 4
+    assert _battery_percentage(4, "B1_PRO", variant="advanced1") == 4
+    assert _battery_percentage(4, "B1") == 100
+
+
 def test_get_print_status_keeps_separate_progress_fields():
     async def _test():
         # page=1, print=80, feed=40
