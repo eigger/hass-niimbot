@@ -46,20 +46,22 @@ from .printer import (
 
 
 def _battery_percentage(
-    powerlevel: int | None,
+    value: int | None,
     model: str,
     variant: str | None = None,
 ) -> int | None:
-    if powerlevel is None:
+    """Convert a heartbeat or PrinterInfo battery value to percent.
+
+    ``variant`` is the heartbeat variant, or None for PrinterInfo key 10.
+    """
+    if value is None:
         return None
-    # Advanced2 always reports a 0–4 charge bucket. The B1 Pro 0–100 special
-    # case only applies to Advanced1 heartbeats.
-    if model == PrinterModel.B1_PRO.name and variant != "advanced2":
-        # The B1 Pro reports a direct 0-100 percentage in powerlevel
-        # (observed: 60 -> 60%, 100 -> 100%). Clamp to guard against
-        # out-of-range values rather than rescaling.
-        return max(0, min(100, round(powerlevel)))
-    return round(float(powerlevel) * 25.0)
+    # A value above 4 cannot be a 0–4 charge bucket, so it is already a percentage
+    # (same rule as niimbluelib). The B1 Pro also reports a percentage at 4 and
+    # below, except in Advanced2 heartbeats, where that range stays a bucket.
+    if value > 4 or (model == PrinterModel.B1_PRO.name and variant != "advanced2"):
+        return max(0, min(100, round(value)))
+    return round(float(value) * 25.0)
 
 
 _LOGGER = logging.getLogger(__name__)
@@ -824,8 +826,10 @@ class NiimbotDevice:
             variant=heartbeat.get("variant"),
         )
         # Prefer live heartbeat; fall back to cached PrinterInfo key 10.
-        if battery is None and self._info_battery_bucket is not None:
-            battery = round(float(self._info_battery_bucket) * 25.0)
+        if battery is None:
+            battery = _battery_percentage(
+                self._info_battery_bucket, self.ble_data.model
+            )
         self.ble_data.sensors["battery"] = battery
         if self._info_battery_bucket is not None:
             self.ble_data.sensors["battery_bucket"] = self._info_battery_bucket
@@ -925,8 +929,10 @@ class NiimbotDevice:
                 self.ble_data.model,
                 variant=heartbeat.get("variant"),
             )
-            if battery is None and self._info_battery_bucket is not None:
-                battery = round(float(self._info_battery_bucket) * 25.0)
+            if battery is None:
+                battery = _battery_percentage(
+                    self._info_battery_bucket, self.ble_data.model
+                )
             if battery is not None:
                 self.ble_data.sensors["battery"] = battery
             await self._maybe_read_rfid(printer, heartbeat, force=True)
