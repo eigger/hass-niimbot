@@ -829,7 +829,15 @@ class PrinterClient:
                 )
 
             if model == PrinterModel.D101:
-                await self._open_d101_session()
+                # Newer D101 firmware feeds a blank label on the D110 sequence (#210).
+                result = await self._open_d101_session()
+                if result == ConnectResult.ConnectedV3:
+                    generation = PrintGeneration.V4
+                _LOGGER.debug(
+                    "D101 Connect result %s; using %s sequence",
+                    result.name if result is not None else None,
+                    generation.value,
+                )
             if generation == PrintGeneration.OLD_D11 and model == PrinterModel.D11:
                 # Model id 512 covers two firmware families that BLE names cannot
                 # tell apart; niimbluelib uses the Connect result to choose.
@@ -1393,20 +1401,23 @@ class PrinterClient:
             return 5
         return 0
 
-    async def _open_d101_session(self) -> None:
+    async def _open_d101_session(self) -> ConnectResult | None:
         """Connect, pause, then read heartbeat and roll tag before a job.
+
+        Returns the Connect result, which selects the print sequence.
 
         Without this a D101 (fw 3.15) answers PageStart with DataError. Best
         effort: a refusal shows up in the print itself.
         """
         self._transport.one_row_per_write = True
-        await self.connect_negotiate()
+        result = await self.connect_negotiate()
         await sleep(D101_CONNECT_SETTLE)
         for read in (self.heartbeat, self.get_rfid):
             try:
                 await read()
             except (PrinterTimeout, PrinterCommandUnsupported, PrinterError) as err:
                 _LOGGER.debug("D101 session read skipped: %s", type(err).__name__)
+        return result
 
     async def connect_negotiate(self) -> ConnectResult | None:
         """Best-effort Connect (0xC1) handshake; None when unanswered or unknown."""

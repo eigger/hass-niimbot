@@ -630,7 +630,8 @@ modelsLibrary: list[PrinterModelMeta] = [
     {
         "model": PrinterModel.D101,
         # D101 (id 2560, fw 3.15) acks the B1/V4 sequence but prints nothing;
-        # the D110 sequence prints (checked on paper).
+        # the D110 sequence prints (checked on paper). Firmware that answers
+        # Connect with ConnectedV3 uses V4 instead (see print_image).
         "generation": PrintGeneration.D110,
         "id": [2560],
         "dpi": 203,

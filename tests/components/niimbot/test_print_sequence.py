@@ -501,6 +501,34 @@ def test_d101_opens_the_session_before_the_d110_sequence():
     assert _page_size(transport) == (10, 96)
 
 
+@pytest.mark.parametrize(
+    ("connect_reply", "start_print_length", "page_size_length"),
+    [
+        (NiimbotPacket(CONNECT_ACK, b"\x03"), 7, 6),
+        (NiimbotPacket(CONNECT_ACK, b"\x02"), 1, 4),
+        (NiimbotPacket(CONNECT_ACK, b"\x01"), 1, 4),
+        (NiimbotPacket(0xDB, b"\x01"), 1, 4),
+    ],
+    ids=["v3", "new", "connected", "refused"],
+)
+def test_d101_connect_result_selects_the_sequence(
+    connect_reply, start_print_length, page_size_length
+):
+    transport = _print(
+        PrinterModel.D101,
+        [
+            connect_reply,
+            NiimbotPacket(0xDD, bytes.fromhex("1f690b470c3a32320104")),
+            NiimbotPacket(0x1B, b"\x00"),
+        ],
+    )
+    sent = {p.type: p.data for p in transport.written_packets}
+    assert len(sent[RequestCodeEnum.START_PRINT]) == start_print_length
+    assert len(sent[RequestCodeEnum.SET_DIMENSION]) == page_size_length
+    # Rows stay one per write on both sequences.
+    assert transport.one_row_per_write is True
+
+
 @pytest.mark.parametrize(("one_row", "writes"), [(True, 3), (False, 1)])
 def test_one_row_per_write_keeps_rows_apart(one_row, writes):
     client = MagicMock()
