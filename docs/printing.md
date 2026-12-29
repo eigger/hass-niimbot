@@ -186,7 +186,7 @@ generation sends it too, but continues when it is refused or unanswered.
 
 ### D110 generation
 
-Models: D110, D101, B21S_C2B. D11 (ID 512) also uses it when Connect answers `ConnectedNew`.
+Models: D110, D101 (unless Connect answers `ConnectedV3`), B21S_C2B. D11 (ID 512) also uses it when Connect answers `ConnectedNew`.
 
 ```
 SetDensity → SetLabelType → PrintStart(1b) → PrintClear
@@ -196,6 +196,11 @@ SetDensity → SetLabelType → PrintStart(1b) → PrintClear
 
 D101 (ID 2560, firmware 3.15) needs Connect, a 0.5 s pause, a heartbeat and a roll tag read before this
 sequence; without them `PageStart` is answered with `DataError`. It also needs one row per BLE write.
+
+A D101 that answers Connect with `ConnectedV3` gets the V4 sequence after the same opening. niimbluelib
+users report this answer on firmware 8.06 and 9.06, and that firmware 9.06 feeds without printing on the D110
+sequence but prints with the B1 (V4) one. Not yet confirmed with this integration
+([#210](https://github.com/eigger/hass-niimbot/issues/210)).
 
 ### V4 generation
 
